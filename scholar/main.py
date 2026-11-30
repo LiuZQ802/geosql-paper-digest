@@ -16,6 +16,7 @@ import yaml
 from . import prompts, sources, vault
 from .access import find_oa_pdfs, recover_abstracts
 from .enrich import enrich
+from .pool import add_to_pool, fill_minimum, load_pool, save_pool
 from .fulltext import get_fulltext
 from .llm import LLM, USAGE
 from .util import ROOT, log, read_json, write_json
@@ -167,7 +168,7 @@ def translate(llm, papers, cfg, batch_size=4):
 PUBLIC_FIELDS = ["uid", "arxiv_id", "doi", "title", "title_zh", "authors", "venue", "published", "url",
                  "pdf_url", "code_url", "cites_seed", "sources", "abstract", "abstract_zh", "scores", "score",
                  "direction", "one_liner", "digest", "people", "venue_norm", "venue_status", "venue_tier",
-                 "inst_tier", "quality", "quality_reason", "no_abstract", "abstract_src"]
+                 "inst_tier", "quality", "quality_reason", "no_abstract", "abstract_src", "fill"]
 
 
 def public(p):
@@ -244,6 +245,14 @@ def main():
         find_oa_pdfs(shortlist)  # Scopus/OpenAlex 来的论文补开放获取 PDF（PVLDB、作者自存稿、arXiv 版本）
         enrich(llm, shortlist, cfg)
         deep, skim = select(shortlist, sel)
+        # 候选池 + 每日保底：没入选但分数不太低的进池；今天不够数时从池里补位（页面标“补位”）
+        cpool = load_pool(today, sel.get("pool_days", 21))
+        shown_now = {p["uid"] for p in deep + skim}
+        add_to_pool(cpool, [p for p in ranked if p["uid"] not in shown_now
+                            and p["score"] >= sel.get("pool_min_score", 4.5)], today, public)
+        old_day = vault.load(DATA / "daily" / f"{today.isoformat()}.json", None) or {"deep": [], "skim": []}
+        deep, skim = fill_minimum(llm, cfg, deep, skim, cpool,
+                                  len(old_day["deep"]), len(old_day["deep"]) + len(old_day["skim"]))
         with ThreadPoolExecutor(cfg["llm"].get("concurrency", 4)) as pool:
             for p, d in zip(deep, pool.map(lambda p: digest(llm, p, cfg), deep)):
                 p["digest"] = d
@@ -251,7 +260,11 @@ def main():
         failed = {p["uid"] for p in deep if not p.get("digest")}
         if failed:
             log(f"digest failed for {len(failed)} paper(s), will retry next run")
+        for p in deep:
+            if p["uid"] in failed and p.get("fill"):  # 补位的解读失败：放回候选池
+                cpool[p["uid"]] = {**public(p), "pooled_at": today.isoformat()}
         deep = [p for p in deep if p["uid"] not in failed]
+        save_pool(cpool)
         translate(llm, deep + skim, cfg)
         # 已打过分的都记为已读，避免明天重复花钱
         for p in cands:

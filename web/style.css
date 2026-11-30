@@ -202,6 +202,7 @@ main { min-width: 0; outline: none; }
 .tag.skim_only { background: var(--paper-2); color: var(--ink-3); }
 .tag.plain { background: var(--paper-2); color: var(--ink-2); font-weight: 500; }
 .tag.cite { background: var(--accent-tint); color: var(--accent); }
+.tag.fill { background: transparent; color: var(--ink-3); border: 1px dashed var(--rule-2); font-weight: 500; }
 .star { margin-left: auto; width: 34px; height: 34px; margin-top: -6px; margin-right: -8px; border-radius: 999px; display: grid; place-items: center; color: var(--ink-3); transition: color .15s, background .15s, transform .15s; }
 .star:hover { background: var(--paper-2); color: var(--ink); }
 .star .ic { width: 19px; height: 19px; }

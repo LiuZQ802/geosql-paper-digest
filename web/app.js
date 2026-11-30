@@ -241,6 +241,7 @@ function metaRow(p, extra = "") {
     <span class="dir"><i class="sw" style="--c:${dirColor(p.direction)}"></i>${esc(p.direction || "其他")}</span>
     ${d?.verdict ? `<span class="tag ${esc(d.verdict)}">${VERDICT[d.verdict] || esc(d.verdict)}</span>` : ""}
     ${qualityTags(p)}
+    ${p.fill ? `<span class="tag fill" title="今天新论文不够，这篇来自近两周打过分但没入选的候选，分数低于常规门槛">补位</span>` : ""}
     ${p.cites_seed ? `<span class="tag cite" title="这篇论文引用了团队论文">${icon("cite")}引用 ${esc(p.cites_seed)}</span>` : ""}
     ${p.code_url ? `<span class="tag plain">${icon("code")}开源代码</span>` : ""}
     ${extra}${starBtn(p)}
@@ -285,7 +286,7 @@ function paperSkim(p, date) {
       ${people(p, true)}
       <div class="m">
         <span class="dir"><i class="sw" style="--c:${dirColor(p.direction)}"></i>${esc(p.direction || "其他")}</span>
-        <span class="venue">${esc(venueName(p))}${STATUS[p.venue_status] ? `（${STATUS[p.venue_status]}）` : ""}</span>${qualityTags(p)}${date ? `<span>${esc(date)}</span>` : ""}
+        <span class="venue">${esc(venueName(p))}${STATUS[p.venue_status] ? `（${STATUS[p.venue_status]}）` : ""}</span>${qualityTags(p)}${p.fill ? `<span class="tag fill" title="今天新论文不够，这篇来自近两周打过分但没入选的候选">补位</span>` : ""}${date ? `<span>${esc(date)}</span>` : ""}
         ${p.cites_seed ? `<span class="tag cite">${icon("cite")}引用 ${esc(p.cites_seed)}</span>` : ""}
         ${p.code_url ? `<a href="${esc(p.code_url)}" target="_blank" rel="noopener">代码</a>` : ""}
       </div>
