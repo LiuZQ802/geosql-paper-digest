@@ -148,7 +148,7 @@ def translate(llm, papers, cfg, batch_size=4):
 
     def run(batch):
         try:
-            return llm.chat_json(cfg["llm"]["score_model"], prompts.TRANSLATE_SYSTEM,
+            return llm.chat_json(cfg["llm"].get("aux_model", cfg["llm"]["score_model"]), prompts.TRANSLATE_SYSTEM,
                                  prompts.translate_user(batch), max_tokens=8000, temperature=0)
         except RuntimeError:
             return {}

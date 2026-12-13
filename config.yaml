@@ -164,8 +164,19 @@ llm:
   base_url_env: LLM_BASE_URL
   api_key_env: LLM_API_KEY      # 从环境变量读取 key，不要把 key 写在这里
   # 模型可写成列表：按顺序尝试，前一个在中转站上失败就自动换下一个
-  score_model: [mimo-v2.6-pro, kimi-k2.6]       # 打分/补全信息/翻译：mimo 便宜且 JSON 稳定，kimi 兜底
-  digest_model: [mimo-v2.6-pro, kimi-k2.6]      # 精读：mimo 一篇约 $0.07，kimi 兜底（deepseek-v4-pro 在中转站上长期 503，已移除）
+  # 打分：保持中转站模型，分数标尺与历史/候选池/门槛一致（Qwen 打分整体低约 1 分，只作最后兜底）
+  score_model: [mimo-v2.6-pro, kimi-k2.6, Qwen4-35B-A3B]
+  # 补全作者期刊/翻译/网页上传识别：Qwen 优先（自建，免费），失败退回中转站
+  aux_model: [Qwen4-35B-A3B, mimo-v2.6-pro, kimi-k2.6]
+  # 精读：Qwen 思考模式，一篇约 2.5 分钟、免费；失败退回中转站（deepseek-v4-pro 长期 503，已移除）
+  digest_model: [Qwen4-35B-A3B, mimo-v2.6-pro, kimi-k2.6]
+  # 不走中转站的模型：地址和 key 从环境变量读（GitHub Secret / .env.local），没配就自动跳过
+  endpoints:
+    Qwen4-35B-A3B:
+      base_url_env: QWEN_BASE_URL
+      api_key_env: QWEN_API_KEY
+      min_max_tokens: 16000     # 推理模型：思考过程也占输出额度
+      timeout: 900
   score_batch_size: 8
   concurrency: 4                # 同时发起的 LLM 请求数
   max_candidates: 120           # 每天最多送多少篇给 LLM 打分（控制成本）

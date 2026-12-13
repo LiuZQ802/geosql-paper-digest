@@ -104,7 +104,7 @@ def enrich(llm, papers, cfg, batch_size=5):
 
     def run(batch):
         try:
-            return llm.chat_json(cfg["llm"]["score_model"], system,
+            return llm.chat_json(cfg["llm"].get("aux_model", cfg["llm"]["score_model"]), system,
                                  "论文材料：\n" + json.dumps(batch, ensure_ascii=False), max_tokens=4000, temperature=0)
         except RuntimeError:
             return {}

@@ -6,7 +6,9 @@ import time
 
 import threading
 
-from .util import http_get, http_post, log
+import requests
+
+from .util import _direct, http_get, http_post, log
 
 USAGE = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "by_model": {}}
 _lock = threading.Lock()
@@ -32,10 +34,19 @@ class LLM:
         self.key = os.getenv(cfg.get("api_key_env", "LLM_API_KEY"), "")
         if not self.key:
             raise SystemExit(f"缺少 API key：请设置环境变量 {cfg.get('api_key_env', 'LLM_API_KEY')}")
+        # 不走中转站的模型（如自建 GPUStack）：每个模型单独的地址/key，环境变量没配就跳过该模型
+        self.endpoints, self.missing, self.dead = {}, set(), set()
+        for name, ep in (cfg.get("endpoints") or {}).items():
+            base, key = os.getenv(ep["base_url_env"], "").rstrip("/"), os.getenv(ep["api_key_env"], "")
+            if base and key:
+                self.endpoints[name] = {**ep, "base": base, "key": key}
+            else:
+                self.missing.add(name)
 
     def chat_json(self, model, system, user, max_tokens=4000, temperature=0.2, retries=None):
         """model 可以是单个模型名，也可以是列表：按顺序尝试，前一个失败就换下一个。"""
         models = [model] if isinstance(model, str) else list(model)
+        models = [m for m in models if m not in self.missing and m not in self.dead] or models
         if retries is None:
             retries = 5 if len(models) == 1 else 2
         err = None
@@ -44,11 +55,19 @@ class LLM:
                 return self._chat_once(m, system, user, max_tokens, temperature, retries)
             except RuntimeError as e:
                 err = e
+                if "503" in str(e) or m in self.dead:  # 中转站该模型整体不可用：本次运行不再尝试
+                    self.dead.add(m)
                 if m != models[-1]:
                     log(f"model {m} unavailable, falling back to next model")
         raise err
 
     def _chat_once(self, model, system, user, max_tokens, temperature, retries):
+        ep = self.endpoints.get(model)
+        base, key = (ep["base"], ep["key"]) if ep else (self.base, self.key)
+        if ep:  # 推理模型的思考过程也占输出额度，给足
+            max_tokens = max(max_tokens, ep.get("min_max_tokens", 0))
+        post = (lambda url, **kw: _direct.post(url, **kw)) if ep else http_post
+        timeout = (10, ep.get("timeout", 300)) if ep else 300  # 连接 10 秒连不上就放弃
         body = {
             "model": model, "temperature": temperature, "max_tokens": max_tokens,
             "response_format": {"type": "json_object"},
@@ -57,8 +76,8 @@ class LLM:
         err = None
         for i in range(retries):
             try:
-                r = http_post(f"{self.base}/chat/completions", json=body, timeout=300,
-                              headers={"Authorization": f"Bearer {self.key}"})
+                r = post(f"{base}/chat/completions", json=body, timeout=timeout,
+                         headers={"Authorization": f"Bearer {key}"})
                 if r.status_code != 200:
                     err = f"HTTP {r.status_code}: {r.text[:300]}"
                     if r.status_code in (400, 401, 402, 403, 404):
@@ -71,8 +90,18 @@ class LLM:
                     time.sleep(15 * (i + 1))
                     continue
                 _record(model, data.get("usage") or {})
-                return _parse_json(data["choices"][0]["message"]["content"])
-            except (ValueError, KeyError, RuntimeError) as e:
+                ch = data["choices"][0]
+                if not ch["message"].get("content"):
+                    raise ValueError(f"空回复（finish_reason={ch.get('finish_reason')}）")
+                return _parse_json(ch["message"]["content"])
+            except (requests.ConnectionError, requests.ConnectTimeout) as e:
+                if ep:  # 自建服务器连不上（如云端访问不到）：本次运行不再尝试它
+                    self.dead.add(model)
+                    log(f"{model} unreachable, disabled for this run:", e)
+                    raise RuntimeError(str(e)) from e
+                err = str(e)
+                time.sleep(3)
+            except (ValueError, KeyError, TypeError, RuntimeError, requests.RequestException) as e:
                 err = str(e)
                 time.sleep(3)
         log(f"LLM call failed ({model}):", err)

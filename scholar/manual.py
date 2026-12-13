@@ -90,7 +90,7 @@ META_SYSTEM = """从论文正文开头提取题录信息，只根据给定文字
 
 def from_pdf_bytes(llm, cfg, data, name):
     text = pdf_text(data)
-    meta = llm.chat_json(cfg["llm"]["score_model"], META_SYSTEM, text[:8000], max_tokens=2500, temperature=0)
+    meta = llm.chat_json(cfg["llm"].get("aux_model", cfg["llm"]["score_model"]), META_SYSTEM, text[:8000], max_tokens=2500, temperature=0)
     doi = (meta.get("doi") or "").strip().lower() or None
     if doi and not DOI_RX.fullmatch(doi):
         doi = None
