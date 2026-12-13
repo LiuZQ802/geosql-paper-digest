@@ -73,19 +73,18 @@ jobs:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           ELSEVIER_API_KEY: ${{ secrets.ELSEVIER_API_KEY }}
           SPRINGER_META_KEY: ${{ secrets.SPRINGER_META_KEY }}
+          SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
           S2_API_KEY: ${{ secrets.S2_API_KEY }}
           OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
           TZ: Asia/Shanghai
         run: python -m scholar.main
 
-      - name: Commit daily data
+      - name: Commit daily data (merge encrypted data on conflict)
         if: github.event_name != 'push' && env.MANUAL != 'true' && steps.local.outputs.skip != 'true'
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
         run: |
-          git add web/data state
-          git diff --cached --quiet && exit 0
-          git commit -m "digest: $(TZ=Asia/Shanghai date +%F)"
-          for i in 1 2 3 4 5; do git pull --rebase -q && git push -q && exit 0; sleep $((i * 5)); done
-          exit 1
+          python -m scholar.merge push "digest: $(TZ=Asia/Shanghai date +%F)"
 
       # ---------------- 网页提交的单篇解析 ----------------
       - name: Fetch uploaded PDF
@@ -107,6 +106,7 @@ jobs:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           ELSEVIER_API_KEY: ${{ secrets.ELSEVIER_API_KEY }}
           SPRINGER_META_KEY: ${{ secrets.SPRINGER_META_KEY }}
+          SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
           S2_API_KEY: ${{ secrets.S2_API_KEY }}
           OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
         run: python -m scholar.manual --id "$REQUEST_ID" --file "$RUNNER_TEMP/upload.enc"

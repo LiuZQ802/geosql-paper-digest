@@ -24,19 +24,18 @@ try { $tcp = New-Object Net.Sockets.TcpClient; $proxyUp = $tcp.ConnectAsync("127
 if ($proxyUp) { $env:HTTP_PROXY = "http://127.0.0.1:7890"; $env:HTTPS_PROXY = "http://127.0.0.1:7890" }
 Log "start (proxy: $proxyUp)"
 
-git pull --rebase --quiet 2>&1 | ForEach-Object { Log "git: $_" }
+# 上次如果卡在没完成的 rebase（推送冲突），先清理掉，避免把冲突标记提交进去
+if ((Test-Path "$Root\.git\rebase-merge") -or (Test-Path "$Root\.git\rebase-apply")) {
+    Log "found an unfinished rebase from a previous run, aborting it"
+    git rebase --abort 2>&1 | ForEach-Object { Log "git: $_" }
+}
+git pull --rebase --autostash --quiet 2>&1 | ForEach-Object { Log "git: $_" }
 
 & "D:\miniconda3\python.exe" -X utf8 -m scholar.main 2>&1 | ForEach-Object { Log $_ }
 if ($LASTEXITCODE -ne 0) { Log "pipeline failed (exit $LASTEXITCODE)，交给云端 11:00 补跑"; exit 1 }
 
 Set-Content -Path "$Root\state\last_local_run.txt" -Value $Today -Encoding ASCII
-git add web/data state 2>&1 | Out-Null
-git commit --quiet -m "digest: $Today (local)" 2>&1 | ForEach-Object { Log "git: $_" }
-# 推送前先合并远程（网页上传的解析结果可能刚提交过），失败就重试
-foreach ($i in 1..5) {
-    git pull --rebase --quiet 2>&1 | ForEach-Object { Log "git: $_" }
-    git push --quiet 2>&1 | ForEach-Object { Log "git: $_" }
-    if ($LASTEXITCODE -eq 0) { break }
-    Start-Sleep -Seconds (5 * $i)
-}
+# 提交并推送；远程有新提交（云端也跑了、网页上传刚完成）时，在数据层面合并加密文件，不用 git 文本合并
+& "D:\miniconda3\python.exe" -X utf8 -m scholar.merge push "digest: $Today (local)" 2>&1 | ForEach-Object { Log $_ }
+if ($LASTEXITCODE -ne 0) { Log "push failed (exit $LASTEXITCODE)"; exit 1 }
 Log "done"

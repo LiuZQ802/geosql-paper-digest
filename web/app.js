@@ -242,6 +242,7 @@ function metaRow(p, extra = "") {
     ${d?.verdict ? `<span class="tag ${esc(d.verdict)}">${VERDICT[d.verdict] || esc(d.verdict)}</span>` : ""}
     ${qualityTags(p)}
     ${p.fill ? `<span class="tag fill" title="今天新论文不够，这篇来自近两周打过分但没入选的候选，分数低于常规门槛">补位</span>` : ""}
+    ${p.promoted ? `<span class="tag fill" title="今天没有同时达到分数线和发表质量要求的论文，这篇是今天分数最高的，升为精读">保底精读</span>` : ""}
     ${p.cites_seed ? `<span class="tag cite" title="这篇论文引用了团队论文">${icon("cite")}引用 ${esc(p.cites_seed)}</span>` : ""}
     ${p.code_url ? `<span class="tag plain">${icon("code")}开源代码</span>` : ""}
     ${extra}${starBtn(p)}

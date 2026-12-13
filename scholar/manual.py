@@ -256,6 +256,8 @@ def main():
     item["finished_at"] = now()
     item["tokens"] = USAGE["prompt_tokens"] + USAGE["completion_tokens"]
     write_result(rid, item)
+    from . import notify
+    notify.upload_done(item)
 
 
 if __name__ == "__main__":

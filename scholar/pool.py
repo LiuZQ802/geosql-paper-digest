@@ -49,14 +49,20 @@ def fill_minimum(llm, cfg, deep, skim, pool, have_deep=0, have_total=0):
     cands = sorted((p for p in pool.values() if p["uid"] not in shown and not _is_shown(p, elsewhere)),
                    key=lambda p: -p["score"])
     if need_deep:
-        dc = [p for p in cands if p["score"] >= sel.get("fill_deep_min", 5.5)][:8]
+        # 候选：今天的速览（分数够、只是发表质量没达标）+ 候选池
+        today_skim = [p for p in skim if p["score"] >= sel.get("fill_deep_min", 5.5)]
+        dc = today_skim + [p for p in cands if p["score"] >= sel.get("fill_deep_min", 5.5)][:8]
         enrich(llm, dc, cfg)
         allowed = set(sel.get("deep_quality", ["A", "B"]))
         dc.sort(key=lambda p: ((p.get("quality") or "C") not in allowed, -_rank(p)))  # 质量够的优先，其次按分数
         for p in dc[:need_deep]:
-            p["fill"] = True
+            if p in skim:            # 今天的论文升为精读
+                skim.remove(p)
+                p["promoted"] = True
+            else:                    # 从候选池补位
+                p["fill"] = True
+                pool.pop(p["uid"], None)
             deep.append(p)
-            pool.pop(p["uid"], None)
     shown = {p["uid"] for p in deep + skim}
     need_total = max(0, sel.get("min_total", 3) - have_total - len(deep) - len(skim))
     if need_total:
@@ -130,17 +136,22 @@ def fill_day(cfg, date):
         raise SystemExit(f"{date} 还没有数据")
     llm = LLM(cfg["llm"])
     pool = load_pool(dt.date.fromisoformat(date))
-    deep, skim = fill_minimum(llm, cfg, [], [], pool, len(day["deep"]), len(day["deep"]) + len(day["skim"]))
+    skim = list(day["skim"])           # 当天已有的速览也参与“保底精读”的挑选
+    deep, skim = fill_minimum(llm, cfg, [], skim, pool, len(day["deep"]), len(day["deep"]))
     with ThreadPoolExecutor(4) as ex:
         for p, d in zip(deep, ex.map(lambda p: digest(llm, p, cfg), deep)):
             p["digest"] = d
     ok_deep = [p for p in deep if p.get("digest")]
     for p in deep:
-        if not p.get("digest"):  # 解读失败就放回池里
+        if not p.get("digest") and p.get("fill"):  # 补位的解读失败就放回池里
             pool[p["uid"]] = {**public(p), "pooled_at": date}
+    for p in deep:
+        if not p.get("digest") and p.get("promoted"):  # 升格失败：放回速览
+            p.pop("promoted", None)
+            skim.append(p)
     translate(llm, ok_deep + skim, cfg)
     day["deep"] += [public(p) for p in ok_deep]
-    day["skim"] += [public(p) for p in skim]
+    day["skim"] = [public(p) for p in skim]
     cost = llm.cost() or {"usd": 0}
     old = (day.get("stats") or {}).get("cost") or {}
     day.setdefault("stats", {})["cost"] = {**cost, "usd": round(cost["usd"] + (old.get("usd") or 0), 4),
@@ -149,7 +160,7 @@ def fill_day(cfg, date):
     vault.save(path, day)
     update_index(date, day)
     save_pool(pool)
-    log(f"{date}: +{len(ok_deep)} deep, +{len(skim)} skim (fill), cost {cost}")
+    log(f"{date}: now {len(day['deep'])} deep, {len(day['skim'])} skim, cost {cost}")
 
 
 if __name__ == "__main__":

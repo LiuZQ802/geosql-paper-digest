@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
-from . import prompts, sources, vault
+from . import notify, prompts, sources, vault
 from .access import find_oa_pdfs, recover_abstracts
 from .enrich import enrich
 from .pool import add_to_pool, fill_minimum, load_pool, save_pool
@@ -168,7 +168,7 @@ def translate(llm, papers, cfg, batch_size=4):
 PUBLIC_FIELDS = ["uid", "arxiv_id", "doi", "title", "title_zh", "authors", "venue", "published", "url",
                  "pdf_url", "code_url", "cites_seed", "sources", "abstract", "abstract_zh", "scores", "score",
                  "direction", "one_liner", "digest", "people", "venue_norm", "venue_status", "venue_tier",
-                 "inst_tier", "quality", "quality_reason", "no_abstract", "abstract_src", "fill"]
+                 "inst_tier", "quality", "quality_reason", "no_abstract", "abstract_src", "fill", "promoted"]
 
 
 def public(p):
@@ -283,6 +283,7 @@ def main():
     # 同一天多次运行：合并而不是覆盖
     path = DATA / "daily" / f"{today.isoformat()}.json"
     old = vault.load(path, None)
+    new_deep, new_skim = [public(p) for p in deep], [public(p) for p in skim]  # 本次新增（用于微信推送）
     if old and not old.get("preview") and not args.no_llm:
         # 同一天多次运行：花费、token 累加
         old_cost = (old.get("stats") or {}).get("cost") or {}
@@ -292,6 +293,8 @@ def main():
                              "estimated": bool(old_cost.get("estimated"))}
         stats["tokens"] = stats.get("tokens", 0) + (old.get("stats") or {}).get("tokens", 0)
         known = {p["uid"] for p in old["deep"] + old["skim"]}
+        new_deep = [p for p in new_deep if p["uid"] not in known]
+        new_skim = [p for p in new_skim if p["uid"] not in known]
         deep = [*old["deep"], *[public(p) for p in deep if p["uid"] not in known]]
         skim = [*old["skim"], *[public(p) for p in skim if p["uid"] not in known]]
         deep.sort(key=lambda p: -p.get("score", 0))
@@ -306,6 +309,8 @@ def main():
     vault.save(path, day)
     update_index(today.isoformat(), day)
     log(f"done: {len(deep)} deep, {len(skim)} skim, {stats['tokens']} tokens, {stats['seconds']}s → {path}")
+    if not args.no_llm:
+        notify.daily(today.isoformat(), new_deep, new_skim, ((stats.get("cost") or {}).get("usd")))
 
 
 if __name__ == "__main__":
