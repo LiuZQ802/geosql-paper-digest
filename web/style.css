@@ -237,6 +237,7 @@ main { min-width: 0; outline: none; }
 .tag.must_read { background: var(--warn-tint); color: var(--warn); }
 .tag.worth_reading { background: var(--gold-tint); color: var(--gold); }
 .tag.skim_only { background: var(--paper-2); color: var(--ink-3); }
+.tag.good-venue { background: var(--paper-2); color: var(--ink-2); }
 .tag.plain { background: var(--paper-2); color: var(--ink-2); font-weight: 500; }
 .tag.cite { background: var(--accent-tint); color: var(--accent); }
 .tag.fill { background: transparent; color: var(--ink-3); border: 1px dashed var(--rule-2); font-weight: 500; }

@@ -203,7 +203,9 @@ function people(p, compact = false) {
 function qualityTags(p) {
   const why = esc(p.quality_reason || "");
   let out = "";
-  if (p.venue_tier === "top") out += `<span class="tag top" title="${why}">顶会顶刊</span>`;
+  const src = p.venue_src && !/预印本|模型判断/.test(p.venue_src) ? p.venue_src : "";
+  if (p.venue_tier === "top") out += `<span class="tag top" title="${esc(p.venue_src || "")}${why ? "；" + why : ""}">${src ? esc(src) : "顶会顶刊"}</span>`;
+  else if (src && p.venue_tier === "good") out += `<span class="tag good-venue" title="${esc(p.venue_src)}">${esc(src)}</span>`;
   if (p.inst_tier === "top") out += `<span class="tag top-inst" title="${why}">顶尖单位</span>`;
   return out;
 }

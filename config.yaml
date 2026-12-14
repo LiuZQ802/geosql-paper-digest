@@ -469,44 +469,8 @@ tracks:
 
 # ---------- 发表质量 ----------
 quality:
-  # 顶会顶刊参考名单（LLM 判断 venue_tier=top 时参考；不在名单里的也可能被判为 top）
-  top_venues:
-    # NLP / AI
-    - ACL
-    - EMNLP
-    - NAACL
-    - NeurIPS
-    - ICML
-    - ICLR
-    - AAAI
-    - IJCAI
-    - COLM
-    # 数据库 / 数据挖掘 / 信息检索
-    - SIGMOD
-    - VLDB / PVLDB
-    - ICDE
-    - KDD
-    - WWW
-    - SIGIR
-    - TKDE
-    - VLDB Journal
-    - TOIS
-    # 软件工程（代码生成）
-    - ICSE
-    - FSE
-    - ASE
-    - TOSEM
-    # GIS / 遥感 / 地学
-    - International Journal of Geographical Information Science (IJGIS)
-    - ISPRS Journal of Photogrammetry and Remote Sensing
-    - Remote Sensing of Environment
-    - Annals of the American Association of Geographers
-    - Computers, Environment and Urban Systems
-    - ACM SIGSPATIAL
-    - IEEE TGRS
-    - International Journal of Applied Earth Observation and Geoinformation (JAG)
-    - International Journal of Digital Earth
-    - Transactions in GIS
-    # 信息系统
-    - Information Processing & Management
-    - Expert Systems with Applications
+  # 发表场所分级以 CCF 推荐目录（第七版，2026）和中科院期刊分区表（2025 升级版）为准，取两者较高的一档：
+  #   top = CCF-A / 中科院大类 1 区 / Nature 系列；good = CCF-B / 中科院 2 区；其余在目录里的为 other。
+  # 目录数据在 ref/venues.json（python -m scholar.venues build 重新生成），规则见 scholar/venues.py。
+  # 两个目录都未收录的场所：model = 交给模型判断并在页面标注“目录未收录，模型判断”；other = 一律按 other。
+  unlisted: model

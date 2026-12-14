@@ -245,6 +245,7 @@ def translate(llm, papers, cfg, batch_size=4):
 PUBLIC_FIELDS = ["uid", "arxiv_id", "doi", "title", "title_zh", "authors", "venue", "published", "url",
                  "pdf_url", "code_url", "cites_seed", "sources", "abstract", "abstract_zh", "scores", "score",
                  "direction", "one_liner", "digest", "people", "venue_norm", "venue_status", "venue_tier",
+                 "venue_src", "venue_full", "venue_abbr", "venue_kind", "venue_track",
                  "inst_tier", "quality", "quality_reason", "no_abstract", "abstract_src", "fill", "promoted",
                  "track", "article_type", "sem", "figures"]
 

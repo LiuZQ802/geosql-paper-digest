@@ -56,8 +56,12 @@ def _li(x):
 
 def _tags(p):
     t = []
-    if p.get("venue_tier") == "top":
-        t.append("顶会顶刊")
+    if p.get("venue_tier") in ("top", "good"):
+        src = p.get("venue_src") or ""
+        if src and "模型判断" not in src:
+            t.append(src)
+        elif p.get("venue_tier") == "top":
+            t.append("顶会顶刊")
     if p.get("inst_tier") == "top":
         t.append("顶尖单位")
     if p.get("cites_seed"):

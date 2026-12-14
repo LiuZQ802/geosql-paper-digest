@@ -57,10 +57,10 @@
 
 GeoSQL 子方向权重：空间/地学 Text-to-SQL 1.0、通用 Text-to-SQL 0.95、GIS Agent / 地理代码生成 0.85、空间数据库 / GIS 原理 0.85、时空数据库 / KG 查询 0.75、空间推理 / 地理知识 0.6。新方向的子方向权重均为 1.0。
 
-### 发表质量（由大模型判断，详见第 5 节）
+### 发表质量（期刊会议按 CCF 目录和中科院分区判定，详见第 5 节）
 
-- **A**：顶会顶刊，或作者来自顶尖单位
-- **B**：知名会议、期刊或单位
+- **A**：CCF-A、中科院 1 区或 Nature 系列，或作者来自顶尖单位
+- **B**：CCF-B、中科院 2 区，或作者来自知名单位
 - **C**：其他
 
 ### 选择规则
@@ -119,16 +119,60 @@ GeoSQL 子方向权重：空间/地学 Text-to-SQL 1.0、通用 Text-to-SQL 0.95
 
 ## 5. 发表质量的判定依据
 
-由“补信息”步骤的大模型判定（提示词见 `scholar/enrich.py`），依据如下：
+### 5.1 发表场所（venue_tier）
 
-- **venue_tier**（发表场所）：
-  - top：该领域公认的顶会顶刊，参考 `config.yaml` 的 `quality.top_venues` 名单；名单之外的也可以由模型判为 top。
-  - good：正规同行评审的知名会议 / 期刊，提示词以“CCF-B / 中科院二区及以上”为参考。
-  - other：预印本、workshop、普通期刊或无法判断。机构仓库、Zenodo、SSRN、Research Square 不算正式发表。
-- **inst_tier**（作者单位，以最强的作者单位为准）：
-  - top：QS 前 100 或国内 C9 同档大学、中国科学院 / 马普所等顶级研究机构、主要科技公司的研究部门。
-  - good：知名大学或研究机构。
-  - other：其他或无法判断。
-- **quality**：A = venue_tier 为 top 或 inst_tier 为 top；B = 任一为 good；C = 其余。
+以两份官方目录为准，由代码查表判定（`scholar/venues.py`），不再由大模型凭印象判断：
 
-**参考名单的来源**：当前名单是搭建系统时根据领域常识整理的，不是从某个正式排名导入的。大体对应 CCF 推荐目录中 AI、数据库、软件工程方向的 A 类，以及 GIS / 遥感领域常见的高水平期刊，另外加入了团队发表过的期刊。如需改为以某个正式目录为准（如 CCF 推荐目录、中科院分区），修改 `quality.top_venues` 和 `scholar/enrich.py` 中的说明即可。
+- **CCF 推荐国际学术会议和期刊目录（第七版，2026 年 3 月发布）**，共 681 个会议和期刊。
+- **中科院期刊分区表 2025 升级版**，共 21,772 种期刊。中科院文献情报中心已宣布不再更新，2025 版是最后一版。按大类分区。
+
+两份目录的原始表来自 [ShowJCR](https://github.com/hitfyd/ShowJCR) 整理的数据，转成 `ref/venues.json` 随仓库提交；更新时运行 `python -m scholar.venues build`。
+
+**分级规则**（两个目录不一致时取较高的一档）：
+
+| 档次 | 条件 |
+|---|---|
+| top | CCF-A，或中科院大类 1 区，或 Nature 系列期刊（Nature 及子刊，如 Nature Cities 这种太新、尚未进入分区表的） |
+| good | CCF-B，或中科院大类 2 区 |
+| other | 在目录中但低于以上档次（CCF-C、中科院 3/4 区）；预印本；会议的 workshop、Findings、短文、demo、industry track（CCF 只认可主会正式长文） |
+
+两个目录都未收录的场所（如 COLM、各类小型会议）：由大模型按同样标准判断，页面标注“目录未收录，模型判断”。
+可在 `config.yaml` 的 `quality.unlisted` 改为 `other`，即一律按 other 处理。
+
+**匹配方式**：大模型从论文元数据中提取期刊/会议的官方全称、简称、类型（期刊或会议）和是否主会，代码再查表：
+
+1. 期刊优先按 ISSN 查中科院分区（ISSN 取自 OpenAlex）。
+2. 其次按全称精确匹配。
+3. 最后按简称匹配。简称重名时（如 FSE 既是软件工程顶会也是密码学会议，WWW 既是会议也是期刊），用类型和全称相似度区分。
+4. ACM 以期刊形式出版的会议论文集按对应会议计：PACMMOD 按 SIGMOD，PACMSE 按 FSE。
+
+两个目录不一致的典型例子：
+
+| 场所 | CCF | 中科院 | 结果 |
+|---|---|---|---|
+| ESWA | C | 1 区 Top | top |
+| IP&M | B | 1 区 Top | top |
+| IJGIS | C | 1 区 Top | top |
+| TOIS | A | 2 区 | top |
+| EMNLP | B | — | good |
+| International Journal of Digital Earth | — | 2 区 | good |
+| Transactions in GIS | — | 3 区 | other |
+| SIGSPATIAL | C | — | other |
+
+页面和微信上的标签直接显示依据，如“CCF-A”“CCF-B · 中科院1区Top”“Nature 系列”。
+
+### 5.2 作者单位（inst_tier）
+
+由大模型判断，以最强的作者单位为准：
+
+- top：QS 前 100 或国内 C9 同档大学、中国科学院 / 马普所等顶级研究机构、主要科技公司的研究部门。
+- good：知名大学或研究机构。
+- other：其他或无法判断。
+
+### 5.3 综合质量
+
+- A：venue_tier 为 top，或 inst_tier 为 top。
+- B：任一为 good。
+- C：其余。
+
+由代码按上述规则计算。
