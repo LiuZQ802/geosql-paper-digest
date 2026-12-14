@@ -164,8 +164,9 @@ llm:
   base_url_env: LLM_BASE_URL
   api_key_env: LLM_API_KEY      # 从环境变量读取 key，不要把 key 写在这里
   # 模型可写成列表：按顺序尝试，前一个在中转站上失败就自动换下一个
-  # 打分：保持中转站模型，分数标尺与历史/候选池/门槛一致（Qwen 打分整体低约 1 分，只作最后兜底）
-  score_model: [mimo-v2.6-pro, kimi-k2.6, Qwen4-35B-A3B]
+  # 打分：Qwen（自建，免费）。2026-12-14 用 64 篇历史论文校准：Qwen 比 mimo/kimi 整体低约 1 分（中位 -0.87，
+  # 秩相关 0.71），下面 select 的门槛已整体下调 1 分。中转站模型兜底时分数会偏高约 1 分。
+  score_model: [Qwen4-35B-A3B, mimo-v2.6-pro, kimi-k2.6]
   # 补全作者期刊/翻译/网页上传识别：Qwen 优先（自建，免费），失败退回中转站
   aux_model: [Qwen4-35B-A3B, mimo-v2.6-pro, kimi-k2.6]
   # 精读：Qwen 思考模式，一篇约 2.5 分钟、免费；失败退回中转站（deepseek-v4-pro 长期 503，已移除）
@@ -186,16 +187,16 @@ llm:
 select:
   max_deep: 5            # 精读篇数上限
   max_skim: 10           # 速览篇数上限
-  deep_min_score: 6.5    # 精读的内容分门槛
+  deep_min_score: 5.5    # 精读的内容分门槛（Qwen 标尺；原 mimo/kimi 标尺为 6.5）
   deep_quality: [A, B]   # 精读还要求发表质量：A = 顶会顶刊或顶尖单位；B = 知名会议期刊或知名单位
-  skim_min_score: 5.5    # 速览门槛
+  skim_min_score: 4.6    # 速览门槛（原 5.5）
   max_shortlist: 25      # 最多给多少篇候选补全作者/单位/期刊信息
   # 每日保底：新论文不够时，从近几周“打过分但没入选”的候选池里补位（页面标“补位”）
   min_deep: 1            # 每天至少 1 篇精读
   min_total: 3           # 每天至少 3 篇（精读 + 速览）
-  fill_deep_min: 5.5     # 补位精读的最低分
-  fill_skim_min: 5.0     # 补位速览的最低分
-  pool_min_score: 4.5    # 进候选池的最低分
+  fill_deep_min: 4.5     # 补位精读的最低分（原 5.5）
+  fill_skim_min: 4.0     # 补位速览的最低分（原 5.0）
+  pool_min_score: 3.5    # 进候选池的最低分（原 4.5）
   pool_days: 21          # 候选池保留天数
 
 # ---------- 发表质量 ----------
