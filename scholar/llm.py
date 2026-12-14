@@ -47,6 +47,15 @@ class LLM:
         """model 可以是单个模型名，也可以是列表：按顺序尝试，前一个失败就换下一个。"""
         models = [model] if isinstance(model, str) else list(model)
         models = [m for m in models if m not in self.missing and m not in self.dead] or models
+        # 列表开头连续的自建模型（同一模型的多个实例）轮流排第一，分摊负载
+        k = 0
+        while k < len(models) and models[k] in self.endpoints:
+            k += 1
+        if k > 1:
+            with _lock:
+                self._rr = getattr(self, "_rr", -1) + 1
+                i = self._rr % k
+            models = models[i:k] + models[:i] + models[k:]
         if retries is None:
             retries = 5 if len(models) == 1 else 2
         err = None
