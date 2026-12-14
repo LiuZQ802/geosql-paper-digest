@@ -14,6 +14,12 @@ from .sources import _openalex_params
 from .util import http_get, log
 
 
+
+def _results(res):
+    """模型返回的 results：只取字典项（偶尔会返回字符串列表或其他格式，跳过而不是崩溃）。"""
+    items = res.get("results") if isinstance(res, dict) else None
+    return [r for r in items if isinstance(r, dict)] if isinstance(items, list) else []
+
 def openalex_record(p):
     doi = p.get("doi") or (f"10.48550/arxiv.{p['arxiv_id']}" if p.get("arxiv_id") else None)
     if not doi:
@@ -111,7 +117,7 @@ def enrich(llm, papers, cfg, batch_size=5):
 
     with ThreadPoolExecutor(cfg["llm"].get("concurrency", 4)) as pool:
         for res in pool.map(run, batches):
-            for r in res.get("results", []):
+            for r in _results(res):
                 p = by_id.get(r.get("id"))
                 if not p:
                     continue

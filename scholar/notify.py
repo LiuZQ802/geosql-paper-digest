@@ -10,7 +10,7 @@ from .util import http_post, log
 
 SITE = "https://liuzq802.github.io/geosql-paper-digest/"
 VERDICT = {"must_read": "必读", "worth_reading": "值得读", "skim_only": "速览即可"}
-MAX_CHARS = 30000  # Server酱 desp 上限 32KB
+MAX_BYTES = 60000  # Server酱 desp 上限按字节算（数据库 TEXT 列 64KB）；中文 1 字 = 3 字节
 
 
 def _endpoint(key):
@@ -24,13 +24,25 @@ def send(title, desp, short=""):
         return False
     try:
         r = http_post(_endpoint(key), retries=2, timeout=30,
-                      data={"title": title[:32], "desp": desp[:MAX_CHARS], "short": short[:64]})
+                      data={"title": title[:32], "desp": _cut(desp, MAX_BYTES), "short": short[:64]})
         ok = r.status_code == 200 and (r.json().get("code") in (0, None))
         log(f"wechat push: {'ok' if ok else 'failed ' + r.text[:200]}")
         return ok
     except Exception as e:  # noqa: BLE001  推送失败不影响主流程
         log("wechat push failed:", e)
         return False
+
+
+def _b(text):
+    return len(text.encode("utf-8"))
+
+
+def _cut(text, limit, note=""):
+    """按字节截断（不切坏汉字）。"""
+    if _b(text) <= limit:
+        return text
+    cut = text.encode("utf-8")[: limit - _b(note) - 16].decode("utf-8", "ignore")
+    return cut + note
 
 
 # ---------------- 消息内容 ----------------
@@ -108,6 +120,20 @@ def deep_md(p, idx=None):
     return "\n".join(lines)
 
 
+def compact_md(p, idx=None):
+    """精简版：标题、出处、一句话、启发。内容放不下时用于非主方向。"""
+    d = p.get("digest") or {}
+    title = p.get("title_zh") or p["title"]
+    lines = [f"**{f'{idx}. ' if idx else ''}{title}**　{_who(p)}\n"]
+    if d.get("tldr"):
+        lines.append(f"> {d['tldr']}\n")
+    if d.get("inspiration"):
+        lines.append("启发：\n" + _li(d["inspiration"]))
+    if _links(p):
+        lines.append(_links(p) + "\n")
+    return "\n".join(lines)
+
+
 def skim_md(p):
     title = p.get("title_zh") or p["title"]
     link = f"[{title}]({p['url']})" if p.get("url") else title
@@ -116,7 +142,7 @@ def skim_md(p):
     return f"- **{link}**　{meta}\n  {p.get('one_liner') or ''}\n"
 
 
-def _track_sections(deep, skim, names):
+def _track_sections(deep, skim, names, compact=()):
     """按方向分组：主方向在前，其余按配置顺序。每个方向一段 markdown。"""
     order = list(names) if names else []
     ids = []
@@ -130,7 +156,8 @@ def _track_sections(deep, skim, names):
         d = [p for p in deep if (p.get("track") or "geosql") == t]
         s = [p for p in skim if (p.get("track") or "geosql") == t]
         parts = [f"## {names.get(t, t) if names else t}　精读 {len(d)} · 速览 {len(s)}\n"]
-        parts += [deep_md(p, i + 1) for i, p in enumerate(d)]
+        fmt = compact_md if t in compact else deep_md
+        parts += [fmt(p, i + 1) for i, p in enumerate(d)]
         if s:
             parts.append("**速览**\n")
             parts += [skim_md(p) for p in s]
@@ -139,29 +166,39 @@ def _track_sections(deep, skim, names):
 
 
 def daily(date, deep, skim, cost=None, names=None, max_msgs=3):
-    """推送当天新增的推荐，按方向分组。内容超过一条消息的上限时拆成多条（最多 max_msgs 条，
-    免费版每天 5 条，给网页上传的提醒留余量）；放不下的部分截断并给网页链接。"""
+    """推送当天新增的推荐，按方向分组，最多 max_msgs 条（免费版每天 5 条，给网页上传的提醒留余量）。
+    放不下时：主方向保持完整解读，其他方向依次改为精简版（一句话 + 启发）；仍放不下才截断。"""
     if not deep and not skim:
         return False
     md = date[5:].replace("-", "/")
     head = (f"**{date} 文献日报**　精读 {len(deep)} 篇 · 速览 {len(skim)} 篇"
             + (f" · LLM 花费 ${cost:.2f}" if cost else "") + "\n")
     tail = f"\n---\n[打开网页查看全部]({SITE}#day-{date})（需要访问密码）"
-    msgs, cur = [], head
-    for sec in _track_sections(deep, skim, names or {}):
-        if len(cur) + len(sec) + len(tail) > MAX_CHARS and cur.strip() and len(msgs) < max_msgs - 1:
-            msgs.append(cur)
-            cur = ""
-        cur += "\n" + sec
-    msgs.append(cur)
+    budget = MAX_BYTES - _b(tail) - 400
+
+    def pack(sections):
+        msgs, cur = [], head
+        for sec in sections:
+            if _b(cur) + _b(sec) > budget and cur.strip() and len(msgs) < max_msgs - 1:
+                msgs.append(cur)
+                cur = ""
+            cur += "\n" + sec
+        msgs.append(cur)
+        return msgs
+
+    names = names or {}
+    others = [t for t in names if t != "geosql"][::-1]  # 从最后一个方向开始改精简版
+    compact = set()
+    msgs = pack(_track_sections(deep, skim, names, compact))
+    while any(_b(m) > budget for m in msgs) and others:
+        compact.add(others.pop(0))
+        msgs = pack(_track_sections(deep, skim, names, compact))
     ok = True
+    first = (deep or skim)[0]
     for k, text in enumerate(msgs):
-        text += tail
-        if len(text) > MAX_CHARS:
-            text = text[: MAX_CHARS - 200] + f"\n\n……内容过长已截断，[在网页查看完整版]({SITE}#day-{date})"
+        text = _cut(text, MAX_BYTES - _b(tail) - 50, f"\n\n……内容过长已截断，[在网页查看完整版]({SITE}#day-{date})") + tail
         part = f"（{k + 1}/{len(msgs)}）" if len(msgs) > 1 else ""
         title = f"文献日报 {md}{part}：精读 {len(deep)} · 速览 {len(skim)}"
-        first = (deep or skim)[0]
         ok = send(title, text, (first.get("title_zh") or first["title"])) and ok
     return ok
 

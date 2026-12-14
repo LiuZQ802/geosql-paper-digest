@@ -102,7 +102,10 @@ class LLM:
                 ch = data["choices"][0]
                 if not ch["message"].get("content"):
                     raise ValueError(f"空回复（finish_reason={ch.get('finish_reason')}）")
-                return _parse_json(ch["message"]["content"])
+                obj = _parse_json(ch["message"]["content"])
+                if not isinstance(obj, dict):
+                    raise ValueError(f"返回的 JSON 不是对象：{str(obj)[:100]}")
+                return obj
             except (requests.ConnectionError, requests.ConnectTimeout) as e:
                 if ep:  # 自建服务器连不上（如云端访问不到）：本次运行不再尝试它
                     self.dead.add(model)

@@ -29,6 +29,12 @@ STATE = ROOT / "state"
 
 
 # ---------------- 关键词粗筛 ----------------
+
+def _results(res):
+    """模型返回的 results：只取字典项（偶尔会返回字符串列表或其他格式，跳过而不是崩溃）。"""
+    items = res.get("results") if isinstance(res, dict) else None
+    return [r for r in items if isinstance(r, dict)] if isinstance(items, list) else []
+
 def compile_terms(terms):
     out = []
     for term, w in terms.items():
@@ -121,7 +127,7 @@ def llm_score(llm, papers, cfg):
 
 
 def _apply_scores(res, by_id, weights):
-    for r in res.get("results", []):
+    for r in _results(res):
         p = by_id.get(r.get("id"))
         if not p:
             continue
@@ -188,7 +194,7 @@ def translate(llm, papers, cfg, batch_size=4):
 
     with ThreadPoolExecutor(cfg["llm"].get("concurrency", 4)) as pool:
         for res in pool.map(run, batches):
-            for r in res.get("results", []):
+            for r in _results(res):
                 p = by_id.get(r.get("id"))
                 if p and r.get("title_zh"):
                     p["title_zh"] = r["title_zh"]
@@ -361,7 +367,10 @@ def run_track(tc, llm, today, seen, shown, old_day, args):
                 cpool[p["uid"]] = {**public(p), "pooled_at": today.isoformat()}
         save_pool(cpool)
     deep = [p for p in deep if p["uid"] not in failed]
-    translate(llm, deep + skim, tc)
+    try:
+        translate(llm, deep + skim, tc)
+    except Exception as e:  # noqa: BLE001  翻译失败不能连累已写好的解读
+        log(f"[{tid}] translate failed:", e)
     for p in deep + skim:
         p["track"] = tid
     for p in cands:  # 打过分的记为本方向已读；解读失败的不记，下次重试
