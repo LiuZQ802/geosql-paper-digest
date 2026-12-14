@@ -108,6 +108,9 @@ def deep_md(p, idx=None):
         lines.append(f"{_tags(p)}\n")
     if d.get("tldr"):
         lines.append(f"> {d['tldr']}\n")
+    fig = next((f for f in p.get("figures") or [] if (f.get("url") or "").startswith("https://")), None)
+    if fig:
+        lines.append(f"![]({fig['url']})\n\n<small>{fig.get('note') or fig.get('caption', '')[:120]}</small>\n")
     for label, key in [("对你研究的启发", "inspiration"), ("要解决的问题", "problem"), ("怎么做的", "method"),
                        ("关键证据", "evidence"), ("价值与亮点", "value"), ("局限与疑点", "limitations"),
                        ("阅读建议", "verdict_reason")]:

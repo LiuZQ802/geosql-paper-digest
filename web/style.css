@@ -320,6 +320,32 @@ details.fold > summary {
 details.fold > summary::-webkit-details-marker { display: none; }
 details.fold > summary .ic { width: 16px; height: 16px; transition: transform .2s cubic-bezier(.2,.8,.2,1); }
 details.fold[open] > summary .ic { transform: rotate(180deg); }
+/* 关键图 */
+.figs { margin-top: 18px; }
+.figs h4 { margin: 0 0 10px; font-size: 13.5px; font-weight: 600; color: var(--ink-3); letter-spacing: .06em; }
+.fig-row { display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fig-row.n1 { grid-template-columns: minmax(0, 1fr); }
+.fig-row.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.figs figure { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fig-img {
+  display: grid; place-items: center; width: 100%; height: 190px; padding: 8px; cursor: zoom-in;
+  background: #fff; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; transition: border-color .15s;
+}
+.fig-row.n1 .fig-img { height: 300px; }
+.fig-img:hover { border-color: var(--accent); }
+.fig-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.figs figcaption { font-size: 13px; line-height: 1.6; color: var(--ink-2); }
+.figs figure.broken { display: none; }
+.lightbox {
+  width: min(1100px, 94vw); max-height: 92vh; padding: 20px 20px 16px; border: 0; border-radius: 14px;
+  background: var(--sheet); color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / .35);
+}
+.lightbox::backdrop { background: rgb(10 14 15 / .72); }
+.lightbox img { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto; background: #fff; border-radius: 8px; }
+.lightbox p { margin: 12px 0 6px; font-size: 14px; color: var(--ink-2); max-width: 90ch; }
+.lightbox a { font-size: 13px; }
+#lightbox-close { position: absolute; top: 8px; right: 8px; }
+
 .rows { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 14px 20px; margin-top: 16px; }
 .rows dt { font-size: 13.5px; font-weight: 600; color: var(--ink-3); padding-top: 2px; letter-spacing: .04em; }
 .rows dd { margin: 0; color: var(--ink-2); max-width: 72ch; }
@@ -429,6 +455,8 @@ mark { background: color-mix(in srgb, var(--gold) 28%, transparent); color: inhe
   .skim { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 2px 10px; }
   .day-head h2 { font-size: 19px; }
   .day-head .stat { margin-left: 0; flex-basis: 100%; }
+  .fig-row, .fig-row.n2 { grid-template-columns: minmax(0, 1fr); }
+  .fig-img, .fig-row.n1 .fig-img { height: 220px; }
   .tracks { margin: -4px -16px 18px; padding: 8px 16px; }
 }
 

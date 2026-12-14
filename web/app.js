@@ -258,6 +258,19 @@ function metaRow(p, extra = "") {
   </div>`;
 }
 
+function figuresBlock(p) {
+  const figs = (p.figures || []).filter((f) => /^https:\/\//.test(f.url || ""));
+  if (!figs.length) return "";
+  return `<section class="figs" aria-label="关键图"><h4>关键图</h4><div class="fig-row n${figs.length}">${figs.map((f, i) => `
+    <figure>
+      <button class="fig-img" data-fig="${esc(f.url)}" data-cap="${esc(f.note || f.caption || "")}" title="查看大图">
+        <img src="${esc(f.url)}" alt="${esc((f.caption || "").slice(0, 120))}" loading="lazy" referrerpolicy="no-referrer"
+             onerror="this.closest('figure').classList.add('broken')">
+      </button>
+      <figcaption>${f.note ? hl(f.note) : esc((f.caption || "").slice(0, 160))}</figcaption>
+    </figure>`).join("")}</div></section>`;
+}
+
 function paperDeep(p, date) {
   const d = p.digest || {};
   return `<article class="paper" id="${pid(p)}">
@@ -266,6 +279,7 @@ function paperDeep(p, date) {
     ${people(p)}
     ${d.tldr ? `<p class="tldr">${hl(d.tldr)}</p>` : p.one_liner ? `<p class="tldr">${hl(p.one_liner)}</p>` : ""}
     ${d.inspiration?.length ? `<section class="insight"><h4>${icon("bulb")}对你研究的启发</h4>${list(d.inspiration)}</section>` : ""}
+    ${figuresBlock(p)}
     ${scale(p)}
     <details class="fold">
       <summary>完整解读${icon("chev")}</summary>
@@ -525,6 +539,14 @@ document.addEventListener("click", async (e) => {
     if (state.view === "stars") renderStars();
     return;
   }
+  if (t.dataset.fig) {
+    const box = $("#lightbox");
+    box.querySelector("img").src = t.dataset.fig;
+    box.querySelector("p").textContent = t.dataset.cap || "";
+    box.querySelector("a").href = t.dataset.fig;
+    box.showModal(); return;
+  }
+  if (t.id === "lightbox-close") { $("#lightbox").close(); return; }
   if (t.id === "more") { state.shown += PAGE; return render(); }
   if (t.id === "filter-toggle") {
     const open = !$("#rail").classList.contains("open");
@@ -828,3 +850,6 @@ function handleUploadClick(t) {
 })();
 
 boot();
+
+// 点大图外的暗色背景关闭
+$("#lightbox")?.addEventListener("click", (e) => { if (e.target.id === "lightbox") e.target.close(); });

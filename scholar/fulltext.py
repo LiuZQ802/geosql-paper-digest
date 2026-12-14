@@ -22,7 +22,23 @@ def _cut_references(text: str) -> str:
     return text
 
 
-def from_arxiv_html(aid):
+def _caption(el, limit=600):
+    return re.sub(r"\s+", " ", el.get_text(" ") if el else "").strip()[:limit]
+
+
+def arxiv_figures(art, base):
+    """arXiv HTML 里带图片的 figure（跳过只有算法框/表格的）。"""
+    from urllib.parse import urljoin
+    out = []
+    for fig in art.select("figure.ltx_figure"):
+        img = fig.find("img")
+        if not img or not img.get("src"):
+            continue
+        out.append({"url": urljoin(base, img["src"]), "caption": _caption(fig.find("figcaption"))})
+    return out
+
+
+def from_arxiv_html(aid, figs=None):
     r = http_get(f"https://arxiv.org/html/{aid}", retries=2)
     if r.status_code != 200 or "ltx_document" not in r.text:
         return None
@@ -30,6 +46,8 @@ def from_arxiv_html(aid):
     art = soup.find("article") or soup.find(class_="ltx_document")
     if not art:
         return None
+    if figs is not None:
+        figs += arxiv_figures(art, r.url)  # 图片 src 形如 "2406.01234v1/x1.png"，相对页面地址（不加结尾 /）解析
     for sel in ["script", "style", "nav", ".ltx_bibliography", ".ltx_page_footer", "math annotation"]:
         for el in art.select(sel):
             el.decompose()
@@ -51,14 +69,15 @@ def from_pdf(url):
 
 
 def get_fulltext(paper, max_chars=60000):
-    """返回 (正文, 来源说明)。"""
+    """返回 (正文, 来源说明)。能拿到图的来源（arXiv HTML、nature.com）顺带把图写进 paper["_figures"]。"""
     attempts = []
+    figs = []
     if "nature.com/articles/" in (paper.get("url") or ""):
         from . import nature
-        attempts.append(("nature.com 全文", lambda: nature.fulltext(paper)))
+        attempts.append(("nature.com 全文", lambda: nature.fulltext(paper, figs)))
         attempts.append(("nature.com PDF", lambda: from_pdf(paper["url"] + ".pdf")))
     if paper.get("arxiv_id"):
-        attempts.append(("arXiv HTML", lambda: from_arxiv_html(paper["arxiv_id"])))
+        attempts.append(("arXiv HTML", lambda: from_arxiv_html(paper["arxiv_id"], figs)))
     if paper.get("pdf_url"):
         attempts.append(("PDF", lambda: from_pdf(paper["pdf_url"])))
     if (paper.get("doi") or "").startswith("10.1016/"):
@@ -71,9 +90,11 @@ def get_fulltext(paper, max_chars=60000):
         try:
             text = fn()
             if text and len(text) > 3000:
+                paper["_figures"] = figs[:15]
                 if len(text) > max_chars:
                     text = text[:max_chars] + "\n\n[……全文过长，已截断……]"
                 return text, name
         except Exception as e:  # noqa: BLE001
             log(f"fulltext {name} failed for {paper['uid']}:", e)
+        figs.clear()  # 这个来源没成功：它的图也不要
     return None, "仅摘要"

@@ -161,13 +161,51 @@ def digest(llm, paper, cfg):
     log(f"digest [{src}] {paper['title'][:70]}")
     if text and not paper.get("code_url"):
         paper["code_url"] = find_code_url(text[:20000])  # 只看正文前部，避免抓到参考文献里别人的仓库
-    try:
-        d = llm.chat_json(lcfg["digest_model"], prompts.digest_system(cfg["profile"], cfg),
-                          prompts.digest_user(paper, text, src), max_tokens=4000, temperature=0.3)
-    except RuntimeError:
-        return None
+    figs = paper.get("_figures") or []
+    d = None
+    for attempt in range(2):  # 看起来被截断（多出奇怪字段、句子说一半）就重写一次
+        try:
+            d = llm.chat_json(lcfg["digest_model"], prompts.digest_system(cfg["profile"], cfg),
+                              prompts.digest_user(paper, text, src, figs), max_tokens=4000, temperature=0.3)
+        except RuntimeError:
+            return None
+        bad = digest_problems(d)
+        if not bad:
+            break
+        log(f"digest looks truncated ({', '.join(bad[:4])}), {'retrying' if attempt == 0 else 'keeping anyway'}")
+    picks = []
+    for f in d.pop("figures", None) or []:
+        try:
+            k = int(f.get("n")) - 1
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if 0 <= k < len(figs) and figs[k]["url"] not in [x["url"] for x in picks]:
+            picks.append({**figs[k], "note": str(f.get("note") or "")})
+    if picks:
+        paper["figures"] = picks[:3]
     d["fulltext_source"] = src
     return d
+
+
+DIGEST_KEYS = {"tldr", "problem", "method", "evidence", "value", "inspiration", "limitations", "verdict",
+               "verdict_reason", "tags", "figures", "fulltext_source"}
+_END = tuple("。！？；）」”.!?)%】…>")
+
+
+def digest_problems(d):
+    """检查解读是否像被截断：多出预期之外的字段、空条目、或者多处句子没说完。"""
+    bad = [f"字段 {k!r}" for k in d if k not in DIGEST_KEYS]
+    cut = 0
+    for k in ("tldr", "problem", "method", "evidence", "value", "inspiration", "limitations", "verdict_reason"):
+        v = d.get(k)
+        for x in (v if isinstance(v, list) else [v]):
+            if not isinstance(x, str) or not x.strip():
+                bad.append(f"{k} 为空")
+            elif len(x) > 15 and not x.strip().endswith(_END):
+                cut += 1
+    if cut >= 2:
+        bad.append(f"{cut} 处句子没说完")
+    return bad
 
 
 def find_code_url(text):
@@ -208,7 +246,7 @@ PUBLIC_FIELDS = ["uid", "arxiv_id", "doi", "title", "title_zh", "authors", "venu
                  "pdf_url", "code_url", "cites_seed", "sources", "abstract", "abstract_zh", "scores", "score",
                  "direction", "one_liner", "digest", "people", "venue_norm", "venue_status", "venue_tier",
                  "inst_tier", "quality", "quality_reason", "no_abstract", "abstract_src", "fill", "promoted",
-                 "track", "article_type", "sem"]
+                 "track", "article_type", "sem", "figures"]
 
 
 def public(p):

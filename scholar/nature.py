@@ -105,14 +105,31 @@ def fill_abstract(p):
         p["abstract_src"] = "nature.com 简介"
 
 
-def fulltext(p):
-    """付费文章需要机构网络；拿不到正文时返回 None。"""
+def figures(body):
+    out = []
+    for fig in body.select("figure"):
+        img = fig.find("img")
+        if not img or not img.get("src"):
+            continue
+        src = img["src"]
+        src = "https:" + src if src.startswith("//") else src
+        cap = fig.find("figcaption")
+        desc = fig.select_one(".c-article-section__figure-description")
+        text = " ".join(x for x in [_text(str(cap)) if cap else "", _text(str(desc))[:500] if desc else ""] if x)
+        out.append({"url": src, "caption": text[:600]})
+    return out
+
+
+def fulltext(p, figs=None):
+    """付费文章需要机构网络；拿不到正文时返回 None。figs 不为 None 时把文中的图追加进去。"""
     soup = p.pop("_soup", None) or _article_soup(p)
     if not soup:
         return None
     body = soup.select_one("div.c-article-body") or soup.select_one("article")
     if not body:
         return None
+    if figs is not None:
+        figs += figures(body)
     for sel in ["script", "style", "figure", "#references", ".c-article-references", "section[data-title='References']",
                 "section[data-title='Acknowledgements']", "section[data-title='Author information']",
                 "section[data-title='Ethics declarations']", "section[data-title='Additional information']",

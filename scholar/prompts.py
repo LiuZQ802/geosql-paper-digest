@@ -100,16 +100,23 @@ def digest_system(profile, track=None):
   "limitations": ["局限、疑点或值得怀疑的地方，1–3 条"],
   "verdict": "must_read | worth_reading | skim_only 三选一",
   "verdict_reason": "为什么给这个判断（1 句）",
-  "tags": ["3–6 个中文或英文短标签"]
-}}"""
+  "tags": ["3–6 个中文或英文短标签"],
+  "figures": [{{"n": 1, "note": "这张图展示了什么、为什么关键（1–2 句中文）"}}]
+}}
+其中 figures：如果正文后面附有“论文中的图”列表，从中挑 1–3 张最能说明核心方法或核心结论的图，n 是列表里的编号；
+没有图的列表就输出空数组 []。"""
 
 
-def digest_user(paper, fulltext, source):
+def digest_user(paper, fulltext, source, figures=None):
     head = (f"标题：{paper['title']}\n作者：{', '.join(paper['authors'][:10])}\n"
             f"发表：{paper.get('venue', '')}（{paper.get('published', '')}）\n"
             f"摘要：{paper['abstract']}\n")
     if fulltext:
-        return head + f"\n以下是论文正文（来源：{source}）：\n\n{fulltext}"
+        figs = ""
+        if figures:
+            figs = "\n\n论文中的图（编号：图注）：\n" + "\n".join(
+                f"{i + 1}：{f['caption'][:400] or '（无图注）'}" for i, f in enumerate(figures))
+        return head + f"\n以下是论文正文（来源：{source}）：\n\n{fulltext}{figs}"
     return head + "\n（未能获取全文，只能基于摘要解读；请在相关字段中注明“仅基于摘要”。）"
 
 

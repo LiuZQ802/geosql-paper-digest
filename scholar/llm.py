@@ -10,6 +10,10 @@ import requests
 
 from .util import _direct, http_get, http_post, log
 
+# 自建模型用受约束的 JSON 解码：字符串里出现英文双引号会被当成字符串结束，后半句丢失、冒出奇怪的字段。
+QUOTE_RULE = ("\n\n【格式硬性要求】JSON 字符串内容里需要引号时，一律使用中文引号“”或「」，"
+              "绝对不要在内容里使用英文双引号 \"，否则输出会被截断。")
+
 USAGE = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "by_model": {}}
 _lock = threading.Lock()
 
@@ -80,7 +84,7 @@ class LLM:
         body = {
             "model": model, "temperature": temperature, "max_tokens": max_tokens,
             "response_format": {"type": "json_object"},
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "messages": [{"role": "system", "content": system + QUOTE_RULE}, {"role": "user", "content": user}],
         }
         err = None
         for i in range(retries):
