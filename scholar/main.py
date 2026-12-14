@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
-from . import notify, prompts, sources, vault
+from . import notify, prompts, semantic, sources, vault
 from .access import find_oa_pdfs, recover_abstracts
 from .enrich import enrich
 from .pool import add_to_pool, fill_minimum, load_pool, save_pool
@@ -55,6 +55,33 @@ def prefilter(papers, cfg):
             kept.append(p)
     kept.sort(key=lambda p: -p["pre_score"])
     return kept
+
+
+def candidates(papers, cfg):
+    """关键词粗筛 + 语义粗筛，返回送去 LLM 打分的候选（最多 max_candidates 篇）。
+
+    语义分 sem = 论文与研究兴趣锚点的向量相似度（scholar/semantic.py）：
+    - 关键词没命中、但 sem ≥ rescue 的捞回来（换了说法的相关论文）
+    - 关键词命中、但 sem < drop 的剔掉（摘要里顺带提了 GIS/spatial 的无关论文）
+    - 引用了团队论文的一律保留；超过上限时按 sem 排序截断
+    向量服务不可用时退回纯关键词。
+    """
+    cap = cfg["llm"].get("max_candidates", 120)
+    kw = prefilter(papers, cfg["prefilter"])
+    sc = cfg.get("semantic") or {}
+    if not sc.get("enabled", True) or not semantic.score(papers, sc):
+        return kw[:cap], {"semantic": False}
+    kw_ids = {p["uid"] for p in kw}
+    drop, rescue = sc.get("drop_below", 0.40), sc.get("rescue_above", 0.50)
+    keep = [p for p in papers if p.get("cites_seed")
+            or (p["uid"] in kw_ids and p["sem"] >= drop) or p["sem"] >= rescue]
+    keep.sort(key=lambda p: (not p.get("cites_seed"), -p["sem"]))
+    info = {"semantic": True, "keyword": len(kw),
+            "rescued": sum(p["uid"] not in kw_ids for p in keep),
+            "dropped": sum(p["sem"] < drop and not p.get("cites_seed") for p in kw)}
+    log(f"semantic prefilter: keyword {info['keyword']} - dropped {info['dropped']} + rescued {info['rescued']}"
+        f" = {len(keep)} → cap {cap}")
+    return keep[:cap], info
 
 
 # ---------------- LLM 打分 ----------------
@@ -224,12 +251,12 @@ def main():
     log(f"fetched {len(raw)} → unique {len(papers)} → unseen {len(fresh)}")
 
     # 3. 关键词粗筛
-    cands = prefilter(fresh, cfg["prefilter"])[: cfg["llm"].get("max_candidates", 120)]
+    cands, sem_info = candidates(fresh, cfg)
     log(f"prefilter kept {len(cands)}")
     if not args.no_llm:
         recover_abstracts(cands)  # 付费期刊（尤其 Elsevier）常缺摘要：用 Elsevier API / S2 / Crossref 补
 
-    stats = {"fetched": len(raw), "unique": len(papers), "unseen": len(fresh), "candidates": len(cands)}
+    stats = {"fetched": len(raw), "unique": len(papers), "unseen": len(fresh), "candidates": len(cands), **{k: v for k, v in sem_info.items() if k != "semantic"}}
 
     if args.no_llm:
         for p in cands:

@@ -158,6 +158,29 @@ prefilter:
     benchmark*: 0.5
     fine-tun*: 0.5
 
+# ---------- 语义粗筛（自建服务器上的 Qwen3-Embedding，免费） ----------
+# 论文（标题+摘要）与下面各条兴趣锚点的最大向量相似度 = 语义分。2026-12-14 校准：
+# 历史上展示过的 119 篇好论文语义分最低 0.446、中位 0.67；关键词误放进来的无关论文（水资源、鸟击等）多在 0.1–0.4。
+# bge-reranker 也测过，区分度不如向量（AUC 0.93 vs 0.967），未使用。
+semantic:
+  enabled: true
+  base_url_env: QWEN_BASE_URL
+  api_key_env: QWEN_API_KEY
+  embed_model: Qwen3-Embedding-0.6B
+  drop_below: 0.40      # 关键词命中但语义分低于此：剔除
+  rescue_above: 0.50    # 关键词没命中但语义分高于此：捞回
+  anchors:              # 英文写（论文是英文）；改研究方向时同步改这里
+    - "Large language models translating natural language questions into PostGIS spatial SQL queries (NL2GeoSQL), spatial functions ST_*, coordinate reference systems"
+    - "Text-to-SQL with large language models: schema linking, SQL error correction with execution feedback, data synthesis, reinforcement learning, benchmarks and evaluation metrics"
+    - "LLM agents for GIS: generating geospatial analysis code such as Google Earth Engine scripts, Python GeoPandas or ArcPy workflows"
+    - "Question answering over spatio-temporal databases and geographic knowledge graphs, GeoSPARQL, Text-to-SPARQL and Cypher generation"
+    - "Spatial database systems: spatial indexing, spatial join, spatial query processing and optimization, PostGIS internals"
+    - "Spatial relations and topology theory: DE-9IM, region connection calculus, directional and distance relations; OGC Simple Features spatial data models"
+    - "Spatial reasoning and geographic knowledge of large language models"
+    - "PostGISer: The first end-to-end fine-tuned large language model for PostGIS GeoSQL query generation"
+    - "GeoSQL-Eval: First Evaluation of LLMs on PostGIS-Based NL2GeoSQL Queries"
+    - "CodeGEEnius: an interpretable reasoning large language model for GEE-based geospatial code generation via distillation"
+
 # ---------- LLM（OpenAI 兼容接口，DeepSeek / 中转站 / 其他均可） ----------
 llm:
   base_url: ""                  # 留空：从环境变量 LLM_BASE_URL 读取（GitHub 上存为 Secret，不公开）

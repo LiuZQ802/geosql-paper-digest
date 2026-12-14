@@ -100,7 +100,7 @@ def rebuild(cfg, days=14):
     """把近 days 天检索到、打过分、但从没展示过的论文重新打分，放进候选池。"""
     from .access import recover_abstracts
     from .llm import LLM
-    from .main import llm_score, prefilter, public
+    from .main import candidates, llm_score, public
 
     today = dt.date.today()
     f = cfg["fetch"]
@@ -113,7 +113,7 @@ def rebuild(cfg, days=14):
     seen = set(read_json(STATE / "seen.json", []))
     shown = _displayed_keys()
     old = [p for p in papers if not _is_shown(p, shown) and any(k in seen for k in sources.seen_keys(p))]
-    cands = prefilter(old, cfg["prefilter"])[:120]
+    cands, _ = candidates(old, cfg)
     log(f"rebuild pool: {len(papers)} recent → {len(old)} scored before but never shown → {len(cands)} after prefilter")
     llm = LLM(cfg["llm"])
     recover_abstracts(cands)
