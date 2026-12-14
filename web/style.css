@@ -176,6 +176,43 @@ main { min-width: 0; outline: none; }
   background: var(--accent-tint); color: var(--ink); font-size: 14px;
 }
 .notice button { color: var(--accent); font-weight: 600; }
+/* 方向标签：横向一排，手机上横向滑动 */
+.tracks {
+  position: sticky; top: var(--top-h, 61px); z-index: 10; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  margin: -4px -4px 22px; padding: 8px 4px; background: color-mix(in srgb, var(--paper) 92%, transparent);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+}
+.tracks::-webkit-scrollbar { display: none; }
+@media (min-width: 961px) {  /* 桌面：换行显示全部方向，不用横向滑动 */
+  .tracks { flex-wrap: wrap; overflow: visible; mask-image: none; }
+}
+.tracks button {
+  flex: none; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border-radius: 999px;
+  border: 1px solid var(--rule-2); background: var(--sheet); color: var(--ink-2); font-size: 13.5px; white-space: nowrap;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.tracks button:hover { border-color: var(--ink-3); color: var(--ink); }
+.tracks button.on { background: var(--ink); border-color: var(--ink); color: var(--paper); font-weight: 600; }
+.tracks button.on .sw { border-color: var(--paper); }
+.tracks small { font-size: 11.5px; color: inherit; opacity: .65; font-weight: 400; }
+.tracks .sw { width: 9px; height: 9px; border-radius: 50%; }
+.legend small { font-size: 11.5px; color: var(--ink-3); }
+.legend-empty { padding: 6px 12px; font-size: 13px; color: var(--ink-3); }
+
+/* “全部”视图里每天按方向分小节 */
+.trk { margin-bottom: 22px; }
+.trk:last-of-type { margin-bottom: 0; }
+.trk-head {
+  display: flex; align-items: baseline; gap: 10px; margin: 0 0 12px; font-size: 14px; font-weight: 600;
+  padding-left: 10px; border-left: 3px solid var(--tc);
+}
+.trk-head button { display: inline-flex; align-items: center; gap: 7px; color: var(--ink); font-weight: 600; font-size: 14.5px; letter-spacing: .02em; }
+.trk-head button:hover { color: var(--accent); }
+.trk-head .sw { display: none; }
+.trk-head span { font-size: 12.5px; color: var(--ink-3); font-weight: 400; }
+.trk + .trk { padding-top: 18px; border-top: 1px dashed var(--rule-2); }
+
 .day { margin-bottom: 44px; }
 .day-head {
   display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
@@ -392,6 +429,7 @@ mark { background: color-mix(in srgb, var(--gold) 28%, transparent); color: inhe
   .skim { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 2px 10px; }
   .day-head h2 { font-size: 19px; }
   .day-head .stat { margin-left: 0; flex-basis: 100%; }
+  .tracks { margin: -4px -16px 18px; padding: 8px 16px; }
 }
 
 /* ---------- 添加论文 ---------- */

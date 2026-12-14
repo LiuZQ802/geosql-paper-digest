@@ -22,7 +22,15 @@ const DIRS = [
   { name: "空间数据库 / GIS 原理", c: "--d6" },
   { name: "空间推理 / 地理知识", c: "--d5" },
 ];
-const dirColor = (name) => `var(${(DIRS.find((d) => d.name === name) || { c: "--d0" }).c})`;
+const PALETTE = ["--d1", "--d2", "--d3", "--d4", "--d5", "--d6"];
+const hashC = (s) => PALETTE[[...String(s)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % PALETTE.length];
+const dirColor = (name) => `var(${(DIRS.find((d) => d.name === name) || { c: name ? hashC(name) : "--d0" }).c})`;
+const MAIN_TRACK = "geosql";
+const trackOf = (p) => p.track || MAIN_TRACK;
+const tracks = () => state.index?.tracks?.length ? state.index.tracks : [{ id: MAIN_TRACK, name: "GeoSQL 与空间数据库" }];
+const trackName = (id) => (tracks().find((t) => t.id === id) || { name: id }).name;
+const trackColor = (id) => `var(${id === MAIN_TRACK ? "--accent" : PALETTE[Math.max(0, tracks().findIndex((t) => t.id === id)) % PALETTE.length]})`;
+const dayCount = (d, id) => id === "all" ? d.deep + d.skim : (d.tracks ? d.tracks[id] || 0 : (id === MAIN_TRACK ? d.deep + d.skim : 0));
 const VERDICT = { must_read: "必读", worth_reading: "值得读", skim_only: "速览即可" };
 const METRICS = [["relevance", "相关"], ["transfer", "可迁移"], ["novelty", "新颖"], ["rigor", "严谨"]];
 const PAGE = 10;   // 每次加载的天数
@@ -32,6 +40,7 @@ const state = {
   key: null, rawKey: null, index: null, days: new Map(), shown: PAGE,
   view: "feed", q: "", onlyDeep: store.get("onlyDeep", false), zh: store.get("zh", true),
   hidden: new Set(store.get("hiddenDirs", [])), stars: store.get("stars", {}), absLang: {},
+  track: store.get("track", "all"),
 };
 
 /* ---------------- 加密 ---------------- */
@@ -299,6 +308,7 @@ function paperSkim(p, date) {
 
 /* ---------------- 筛选 ---------------- */
 function matches(p) {
+  if (state.track !== "all" && trackOf(p) !== state.track) return false;
   if (state.hidden.has(p.direction || "其他")) return false;
   if (!state.q) return true;
   const q = state.q.toLowerCase();
@@ -308,11 +318,44 @@ function matches(p) {
 const filtersActive = () => state.hidden.size > 0 || state.onlyDeep;
 
 function renderLegend() {
-  $("#legend").innerHTML = DIRS.map((d) => {
-    const on = !state.hidden.has(d.name);
-    return `<li><button data-dir="${esc(d.name)}" aria-pressed="${on}"><i class="sw" style="--c:var(${d.c})"></i><span>${esc(d.name)}</span></button></li>`;
-  }).join("");
+  // 子方向：当前所选方向下、已加载的论文里实际出现过的（主方向按固定顺序在前）
+  const seen = new Map();
+  if (state.track === "all") {  // 全部视图：各方向的子方向混在一起没有意义，先选方向
+    $("#legend-title").textContent = "子方向";
+    $("#legend").innerHTML = `<li class="legend-empty">在上方选一个方向后，可以按它的子方向筛选</li>`;
+    $("#filter-dot").hidden = !filtersActive();
+    return;
+  }
+  for (const [, day] of loaded) {
+    if (!day) continue;
+    for (const p of [...day.deep, ...day.skim]) {
+      if (state.track !== "all" && trackOf(p) !== state.track) continue;
+      const n = p.direction || "其他";
+      seen.set(n, (seen.get(n) || 0) + 1);
+    }
+  }
+  for (const h of state.hidden) if (!seen.has(h)) seen.set(h, 0);
+  const order = (n) => { const i = DIRS.findIndex((d) => d.name === n); return i < 0 ? 99 : i; };
+  const names = [...seen.keys()].sort((a, b) => order(a) - order(b) || seen.get(b) - seen.get(a));
+  $("#legend-title").textContent = state.track === "all" ? "子方向" : `子方向 · ${trackName(state.track)}`;
+  $("#legend").innerHTML = names.map((n) => {
+    const on = !state.hidden.has(n);
+    return `<li><button data-dir="${esc(n)}" aria-pressed="${on}"><i class="sw" style="--c:${dirColor(n)}"></i><span>${esc(n)}</span><small>${seen.get(n) || ""}</small></button></li>`;
+  }).join("") || `<li class="legend-empty">加载论文后显示</li>`;
   $("#filter-dot").hidden = !filtersActive();
+}
+
+function renderTracks() {
+  const days = state.index.days;
+  const total = (id) => days.reduce((s, d) => s + dayCount(d, id), 0);
+  const items = [{ id: "all", name: "全部" }, ...tracks()];
+  if (state.track !== "all" && !tracks().some((t) => t.id === state.track)) state.track = "all";
+  $("#tracks").innerHTML = items.map((t) => {
+    const on = state.track === t.id;
+    const dot = t.id === "all" ? "" : `<i class="sw" style="--c:${trackColor(t.id)}"></i>`;
+    return `<button data-track="${esc(t.id)}" aria-pressed="${on}" class="${on ? "on" : ""}">${dot}<span>${esc(t.name)}</span><small>${total(t.id)}</small></button>`;
+  }).join("");
+  $("#tracks").hidden = state.view !== "feed";
 }
 function renderCost() {
   const days = state.index.days.filter((d) => d.cost_usd != null);
@@ -333,8 +376,9 @@ function renderCost() {
 function renderDates() {
   $("#dates").innerHTML = state.index.days.map((d) => {
     const { md } = fmtDay(d.date);
-    const n = d.deep + d.skim;
-    return `<li><a href="#day-${d.date}" data-date="${d.date}" class="${n ? "" : "empty"}">${md}<span>${n ? `${d.deep} 精读 · ${d.skim} 速览` : "无"}</span></a></li>`;
+    const n = dayCount(d, state.track);
+    const label = state.track === "all" ? `${d.deep} 精读 · ${d.skim} 速览` : `${n} 篇`;
+    return `<li><a href="#day-${d.date}" data-date="${d.date}" class="${n ? "" : "empty"}">${md}<span>${n ? label : "无"}</span></a></li>`;
   }).join("");
 }
 
@@ -348,6 +392,7 @@ async function render() {
   document.querySelectorAll(".views button").forEach((b) => b.classList.toggle("on", b.dataset.view === state.view));
   const n = Object.keys(state.stars).length;
   $("#star-n").textContent = n || "";
+  renderTracks();
   if (state.view === "stars") return renderStars();
   if (state.view === "uploads") return renderUploads();
   return renderFeed();
@@ -366,13 +411,29 @@ async function renderFeed() {
     const deep = day.deep.filter(matches);
     const skim = state.onlyDeep ? [] : day.skim.filter(matches);
     total += deep.length + skim.length;
-    if ((searching || filtersActive()) && !deep.length && !skim.length) return;
+    if ((searching || filtersActive() || state.track !== "all") && !deep.length && !skim.length) return;
     const { md, wk } = fmtDay(day.date);
+    const block = (d, s) => `${d.map((p) => paperDeep(p)).join("")}
+      ${s.length ? `<div class="skims">${s.map((p) => paperSkim(p)).join("")}</div>` : ""}`;
+    let body;
+    const ids = tracks().map((t) => t.id).filter((id) => [...deep, ...skim].some((p) => trackOf(p) === id));
+    for (const p of [...deep, ...skim]) if (!ids.includes(trackOf(p))) ids.push(trackOf(p));
+    if (state.track === "all" && (ids.length > 1 || (ids.length === 1 && ids[0] !== MAIN_TRACK))) {
+      body = ids.map((id) => {
+        const d = deep.filter((p) => trackOf(p) === id), s = skim.filter((p) => trackOf(p) === id);
+        return `<section class="trk" style="--tc:${trackColor(id)}">
+          <h3 class="trk-head"><button data-track="${esc(id)}" title="只看这个方向"><i class="sw" style="--c:${trackColor(id)}"></i>${esc(trackName(id))}</button>
+            <span>${d.length ? `${d.length} 精读` : ""}${d.length && s.length ? " · " : ""}${s.length ? `${s.length} 速览` : ""}</span></h3>
+          ${block(d, s)}</section>`;
+      }).join("");
+    } else body = block(deep, skim);
+    const stat = state.track === "all"
+      ? `${day.deep.length} 篇精读 · ${day.skim.length} 篇速览${day.stats?.candidates != null ? ` · 从 ${day.stats.candidates} 篇候选中选出` : ""}`
+      : [deep.length && `${deep.length} 篇精读`, skim.length && `${skim.length} 篇速览`, esc(trackName(state.track))].filter(Boolean).join(" · ");
     html += `<section class="day" id="day-${day.date}">
       <header class="day-head"><h2>${md}<span class="wk">${wk}</span></h2>
-        <span class="stat">${day.deep.length} 篇精读 · ${day.skim.length} 篇速览${day.stats?.candidates != null ? ` · 从 ${day.stats.candidates} 篇候选中选出` : ""}${day.stats?.cost?.usd != null ? ` · 花费 ${money(day.stats.cost.usd)}${day.stats.cost.estimated ? "（估）" : ""}` : ""}</span></header>
-      ${deep.map((p) => paperDeep(p)).join("")}
-      ${skim.length ? `<div class="skims">${skim.map((p) => paperSkim(p)).join("")}</div>` : ""}
+        <span class="stat">${stat}${day.stats?.cost?.usd != null && state.track === "all" ? ` · 花费 ${money(day.stats.cost.usd)}${day.stats.cost.estimated ? "（估）" : ""}` : ""}</span></header>
+      ${body}
       ${!deep.length && !skim.length ? `<p class="day-empty">这天没有达到推荐门槛的新论文。</p>` : ""}
     </section>`;
   });
@@ -383,8 +444,11 @@ async function renderFeed() {
   if (!days.length) html = `<div class="empty"><b>还没有推荐</b>流水线每天北京时间 9:30 运行，第一次运行后这里会出现论文。</div>`;
   else if (!total && (searching || filtersActive())) html = `<div class="empty"><b>没有符合条件的论文</b>换个关键词，或放宽方向筛选。<br><button data-clear-filters data-clear-q>全部清除</button></div>`;
 
+  if (days.length && !total && state.track !== "all" && !searching && !filtersActive())
+    html = `<div class="empty"><b>${esc(trackName(state.track))} 还没有论文</b>${state.shown < days.length ? "已加载的日期里没有，可以点下方“更早”继续找。" : "这个方向刚加入，下一次每日运行后就会出现。"}</div>`;
   $("#feed").innerHTML = head + html;
   $("#more-wrap").hidden = searching || state.shown >= days.length;
+  renderLegend();
 }
 
 function renderStars() {
@@ -424,6 +488,14 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (t.dataset.view) { state.view = t.dataset.view; state.q = ""; $("#q").value = ""; closeRail(); return render(); }
+  if (t.dataset.track) {
+    state.track = t.dataset.track; store.set("track", state.track);
+    state.hidden.clear(); store.set("hiddenDirs", []);
+    renderDates(); await render();
+    document.querySelector(`#tracks [data-track="${CSS.escape(state.track)}"]`)?.scrollIntoView({ block: "nearest", inline: "center" });
+    if (scrollY > $("#tracks").offsetTop) scrollTo({ top: $("#tracks").offsetTop - 70 });
+    return;
+  }
   if (handleUploadClick(t)) return;
   if (t.dataset.dir) {
     const d = t.dataset.dir;
@@ -465,6 +537,10 @@ document.addEventListener("click", async (e) => {
   }
   if (t.id === "logout") { store.del(KEY_STORE); location.reload(); }
 });
+
+const setTopH = () => { const h = $(".top")?.offsetHeight; if (h) document.documentElement.style.setProperty("--top-h", `${h}px`); };
+addEventListener("resize", setTopH);
+new ResizeObserver(setTopH).observe(document.documentElement);
 
 function closeRail() { $("#rail").classList.remove("open"); $("#filter-toggle").setAttribute("aria-expanded", "false"); }
 function applyThemeIcon() {

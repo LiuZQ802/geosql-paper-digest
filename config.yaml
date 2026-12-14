@@ -206,19 +206,19 @@ llm:
       api_key_env: QWEN_API_KEY
       min_max_tokens: 16000
       timeout: 900
-  score_batch_size: 8
-  concurrency: 4                # 同时发起的 LLM 请求数
-  max_candidates: 120           # 每天最多送多少篇给 LLM 打分（控制成本）
-  fulltext_max_chars: 60000     # 送给 LLM 的全文最大长度
+  score_batch_size: 5           # 每批少一点，模型注意力更集中
+  concurrency: 6                # 同时发起的 LLM 请求数（两台 Qwen 分摊）
+  max_candidates: 200           # 主方向每天最多送多少篇给 LLM 打分（自建模型免费，放宽）
+  fulltext_max_chars: 100000    # 送给 LLM 的全文最大长度（Qwen 上下文 64k token，约 25k token 正文）
 
 # ---------- 选择规则 ----------
 select:
   max_deep: 5            # 精读篇数上限
-  max_skim: 10           # 速览篇数上限
+  max_skim: 12           # 速览篇数上限
   deep_min_score: 5.5    # 精读的内容分门槛（Qwen 标尺；原 mimo/kimi 标尺为 6.5）
   deep_quality: [A, B]   # 精读还要求发表质量：A = 顶会顶刊或顶尖单位；B = 知名会议期刊或知名单位
   skim_min_score: 4.6    # 速览门槛（原 5.5）
-  max_shortlist: 25      # 最多给多少篇候选补全作者/单位/期刊信息
+  max_shortlist: 35      # 最多给多少篇候选补全作者/单位/期刊信息
   # 每日保底：新论文不够时，从近几周“打过分但没入选”的候选池里补位（页面标“补位”）
   min_deep: 1            # 每天至少 1 篇精读
   min_total: 3           # 每天至少 3 篇（精读 + 速览）
@@ -226,6 +226,246 @@ select:
   fill_skim_min: 4.0     # 补位速览的最低分（原 5.0）
   pool_min_score: 3.5    # 进候选池的最低分（原 4.5）
   pool_days: 21          # 候选池保留天数
+
+# ============================================================
+#  方向流水线（tracks）
+#  上面的 profile / fetch / prefilter / semantic / select 就是主方向（GeoSQL）。
+#  这里每一段是一个额外方向，照同样的流水线跑：检索 → 语义粗筛 → LLM 打分 → 选精读/速览 → 全文解读。
+#  加新方向：复制一段改 id / name / profile / fetch / semantic 即可。没写的配置项用 track_defaults。
+#  mode:
+#    search          按检索式抓 arXiv / OpenAlex（默认）
+#    journal_filter  抓某本 Nature 系列期刊的全部研究论文，再按语义 + 打分筛选
+#    journal_all     抓某本 Nature 系列期刊的全部研究论文，每篇都精读（不含评论/新闻/商榷）
+#  只用自建 Qwen 跑：Qwen 服务器连不上时（如云端运行），这些方向当天跳过，第二天补上，不花中转站的钱。
+# ============================================================
+main_track:
+  id: geosql
+  name: GeoSQL 与空间数据库
+
+track_defaults:
+  mode: search
+  fetch:
+    arxiv_lookback_days: 7
+    openalex_lookback_days: 14
+    arxiv_max_results: 150
+  semantic:
+    keep_above: 0.45      # 没有关键词规则的方向：语义分 ≥ 此值才送去打分
+  select:
+    max_deep: 3
+    max_skim: 6
+    deep_min_score: 5.5
+    deep_quality: [A, B]
+    skim_min_score: 4.6
+    max_shortlist: 15
+    min_deep: 1
+    min_total: 3
+    fill_deep_min: 4.5
+    fill_skim_min: 4.0
+    pool_min_score: 3.5
+    pool_days: 21
+  max_candidates: 150
+
+tracks:
+  # ---------------- 期刊全收：每篇研究论文都精读 ----------------
+  - id: natcities
+    name: Nature Cities
+    mode: journal_all
+    journal: {code: natcities, name: Nature Cities}
+    lookback_days: 30         # 首次运行回看 30 天；之后靠“已读”去重，只处理新文章
+    max_per_run: 10           # 每次最多精读多少篇（积压的下次接着处理）
+    profile:
+      description: |
+        研究者背景：地理信息科学方向，主攻大模型生成地理空间代码（团队有 GeoSQL-Eval、PostGISer、CodeGEEnius）。
+        这个栏目用来拓宽视野：Nature Cities 的每一篇研究论文都读，关注城市科学的前沿问题、数据和方法。
+      directions:
+        - {name: 城市科学, weight: 1.0, hint: 城市形态、交通与可达性、城市气候与环境、城市社会经济、城市治理与规划}
+    rubric: &journal_rubric |
+      - relevance 相关性：这篇论文在本期刊领域内的重要性与研究者（地理信息、空间数据、地理大模型）的交集；
+        有空间数据、空间分析、城市/地理大数据或可计算方法的给高分，纯政策评论或纯定性研究给低分。
+      - transfer 可借鉴性：研究问题、数据、方法能否被地理信息/GeoAI 研究借鉴（例如可复现的空间分析流程、新数据集、新指标）。
+    digest_focus: &journal_focus |
+      从本领域自身的研究价值出发讲清楚：研究问题为什么重要、用了什么数据和方法、结论有多可信、在领域里的位置。
+      “启发”写这位地理信息研究者可以怎么借鉴：研究选题、数据与方法、能否与地理大模型/空间数据库/空间分析结合；
+      不要硬往 SQL 上凑，确实关系不大就写对把握领域前沿的意义。
+
+  - id: nathumbehav
+    name: Nature Human Behaviour
+    mode: journal_all
+    journal: {code: nathumbehav, name: Nature Human Behaviour}
+    lookback_days: 30
+    max_per_run: 10
+    profile:
+      description: |
+        研究者背景：地理信息科学方向，主攻大模型生成地理空间代码（团队有 GeoSQL-Eval、PostGISer、CodeGEEnius）。
+        这个栏目用来拓宽视野：Nature Human Behaviour 的每一篇研究论文都读，关注人类行为、社会与认知研究的前沿，
+        尤其是与空间、移动、城市、AI 与人交互相关的发现。
+      directions:
+        - {name: 人类行为科学, weight: 1.0, hint: 社会行为、认知与决策、人类移动、AI 与人类行为、社会不平等}
+    rubric: *journal_rubric
+    digest_focus: *journal_focus
+
+  - id: nclimate
+    name: Nature Climate Change
+    mode: journal_all
+    journal: {code: nclimate, name: Nature Climate Change}
+    lookback_days: 30
+    max_per_run: 10
+    profile:
+      description: |
+        研究者背景：地理信息科学方向，主攻大模型生成地理空间代码（团队有 GeoSQL-Eval、PostGISer、CodeGEEnius）。
+        这个栏目用来拓宽视野：Nature Climate Change 的每一篇研究论文都读，关注气候变化的影响、适应、减缓与社会经济后果，
+        以及其中的空间数据与空间分析方法。
+      directions:
+        - {name: 气候变化, weight: 1.0, hint: 气候影响与风险、适应与减缓、碳排放与能源、气候与社会经济、观测与模拟}
+    rubric: *journal_rubric
+    digest_focus: *journal_focus
+
+  # ---------------- 期刊筛选：Nature Communications 地理相关 ----------------
+  - id: ncomms_geo
+    name: Nature Communications · 地理
+    mode: journal_filter
+    journal: {code: ncomms, name: Nature Communications}
+    lookback_days: 4          # 每天约 40 篇，回看几天防止漏抓；已读的自动去重
+    profile:
+      description: |
+        研究者背景：地理信息科学方向，主攻大模型生成地理空间代码（团队有 GeoSQL-Eval、PostGISer、CodeGEEnius）。
+        这个栏目从 Nature Communications 每天几十篇论文里挑出与地理学相关的研究：人文与城市地理、自然地理与灾害、
+        气候与环境变化的空间影响、遥感与地理大数据方法。
+      directions:
+        - {name: 人文与城市地理, weight: 1.0, hint: 城市、人口、迁移、移动性、可达性、土地利用、社会经济空间格局}
+        - {name: 自然地理与灾害, weight: 1.0, hint: 水文、地貌、土壤、植被、自然灾害、地表过程}
+        - {name: 气候与环境的空间影响, weight: 1.0, hint: 气候变化影响与适应、环境暴露、生态系统服务的空间格局}
+        - {name: 遥感与地理数据方法, weight: 1.0, hint: 遥感反演、地理大数据、空间统计与建模、GeoAI}
+    rubric: |
+      - relevance 相关性：是否是地理学研究（有明确的空间尺度、地理格局或地理过程）；非地理研究（纯生物医学、材料、物理等）给 0–2。
+        有空间数据与空间分析方法、全球/区域尺度格局分析的给高分。
+      - transfer 可借鉴性：研究问题、数据、方法能否被地理信息/GeoAI 研究借鉴（新数据集、可复现的空间分析流程、新指标）。
+    digest_focus: *journal_focus
+    semantic:
+      keep_above: 0         # NC 卡片只有标题+一句话简介，向量判断不可靠：每天约 40 篇全部交给 Qwen 判断是否地理研究（免费）
+      anchors:
+        - "Human and urban geography: cities, population, migration, human mobility, accessibility, land use and socio-economic spatial patterns"
+        - "Physical geography and natural hazards: hydrology, geomorphology, soils, vegetation, floods, droughts, landslides, earth surface processes"
+        - "Spatial impacts of climate change and environmental exposure across regions and countries, adaptation and vulnerability mapping"
+        - "Remote sensing and Earth observation, satellite data, geospatial big data, spatial statistics and GeoAI methods for mapping"
+    select: {max_deep: 3, max_skim: 8, deep_quality: [A, B, C]}
+
+  # ---------------- 检索类方向 ----------------
+  - id: georep
+    name: 地理空间表征学习
+    profile:
+      description: |
+        研究者背景：地理信息科学方向，主攻大模型生成地理空间代码（团队有 GeoSQL-Eval、PostGISer、CodeGEEnius）。
+        这个方向关注地理空间表征学习：位置/区域/POI/轨迹/路网的向量表征、地理与遥感基础模型、地理多模态（遥感、街景、文本）表征，
+        以及这些表征如何用于下游地理任务和地理大模型。
+      directions:
+        - {name: 位置与区域表征, weight: 1.0, hint: location encoding、区域/POI embedding、城市区域画像}
+        - {name: 轨迹与路网表征, weight: 1.0, hint: 轨迹表征学习、路网表征、时空序列表征}
+        - {name: 地理基础模型与多模态, weight: 1.0, hint: 地理/遥感基础模型、遥感-文本/街景-文本对比学习、地理大模型}
+    rubric: |
+      - relevance 相关性：是否直接研究地理空间对象（位置、区域、POI、轨迹、路网、遥感影像）的表征学习或地理基础模型；
+        通用表征学习（与地理无关）≤4；只是把地理数据当普通特征的应用 ≤5。
+      - transfer 可借鉴性：表征方法能否用于地理大模型、空间检索、地理问答或空间数据库（例如作为空间语义的向量索引）。
+    digest_focus: |
+      讲清楚表征的对象、训练目标与数据、评测任务和结果，以及和已有方法（如 Space2Vec、SatCLIP、GeoCLIP、区域表征方法）的关系。
+      “启发”写这位研究者可以怎么用：地理表征能否帮助地理大模型理解空间、支持空间检索/问答/代码生成，或作为新的研究方向。
+    fetch:
+      arxiv_queries:
+        - 'abs:"location encoding" OR abs:"location embedding" OR abs:"location encoder" OR abs:"geographic embedding" OR abs:"spatial representation learning" OR abs:"region embedding" OR abs:"region representation learning" OR abs:"POI embedding"'
+        - 'abs:"geospatial foundation model" OR abs:"geo-foundation model" OR abs:"GeoAI foundation model" OR abs:"urban foundation model" OR abs:"remote sensing foundation model" OR abs:"Earth observation foundation model"'
+        - 'abs:"trajectory representation" OR abs:"trajectory embedding" OR abs:"road network representation" OR abs:"urban region profiling" OR abs:"spatio-temporal representation learning"'
+        - '(abs:"remote sensing" OR abs:"satellite image" OR abs:"street view") AND (abs:"contrastive" OR abs:"vision-language" OR abs:"CLIP") AND (abs:"geographic" OR abs:"location" OR abs:"geolocation" OR abs:"urban")'
+      openalex_queries:
+        - "location encoding"
+        - "spatial representation learning"
+        - "region embedding"
+        - "geospatial foundation model"
+        - "urban region representation"
+        - "trajectory representation learning"
+        - "POI embedding"
+    semantic:
+      anchors:
+        - "Representation learning for geographic locations, regions and points of interest: location encoders, region embeddings, urban region profiling"
+        - "Trajectory and road network representation learning, spatio-temporal sequence embeddings"
+        - "Geospatial and remote sensing foundation models, vision-language and contrastive pretraining with satellite or street-view imagery and geographic text"
+
+  - id: crowdsim
+    name: 群智模拟与群智感知
+    profile:
+      description: |
+        研究者背景：地理信息科学方向，主攻大模型生成地理空间代码（团队有 GeoSQL-Eval、PostGISer、CodeGEEnius）。
+        这个方向关注两类群智研究：① 用大模型智能体模拟社会、城市居民、人类移动与行为（generative agents、LLM 多智能体社会模拟、
+        LLM 增强的 agent-based model）；② 群智感知、众包与志愿地理信息（crowdsensing、crowdsourcing、VGI/OpenStreetMap）。
+      directions:
+        - {name: LLM 智能体社会/城市模拟, weight: 1.0, hint: generative agents、多智能体社会模拟、城市仿真、LLM 增强的 ABM}
+        - {name: 人类移动与行为生成, weight: 1.0, hint: 用 LLM/生成模型模拟或生成人类移动轨迹、出行与活动链}
+        - {name: 群智感知与众包, weight: 0.9, hint: crowdsensing、众包数据质量、VGI、OpenStreetMap、公民科学}
+    rubric: |
+      - relevance 相关性：是否直接研究 LLM 智能体的社会/城市/人类行为模拟，或群智感知/众包/VGI；
+        与地理空间、城市、人类移动结合的给高分；纯游戏、纯对话的多智能体 ≤4。
+      - transfer 可借鉴性：模拟框架、行为生成方法、数据质量方法能否被地理研究（城市仿真、移动性、空间数据采集）借鉴。
+    digest_focus: |
+      讲清楚模拟/感知的对象、智能体或众包机制的设计、如何验证模拟结果的真实性（与真实数据比较的指标和结果）、规模与成本。
+      “启发”写这位研究者可以怎么借鉴：在城市/地理场景做智能体模拟、用 LLM 智能体生成地理数据或评测数据、群智数据的质量控制等。
+    fetch:
+      arxiv_queries:
+        - '(abs:"generative agents" OR abs:"LLM agents" OR abs:"LLM-based agents" OR abs:"language agents" OR abs:"multi-agent") AND (abs:"social simulation" OR abs:"society simulation" OR abs:"urban simulation" OR abs:"city simulation" OR abs:"simulate human" OR abs:"human behavior simulation")'
+        - '(abs:"human mobility" OR abs:"travel behavior" OR abs:"activity chain" OR abs:"trajectory generation") AND (abs:"LLM" OR abs:"large language model" OR abs:"language model")'
+        - '(abs:"agent-based model" OR abs:"agent-based simulation" OR abs:"agent-based modeling") AND (abs:"LLM" OR abs:"language model" OR abs:"generative")'
+        - 'abs:"crowdsensing" OR abs:"crowd sensing" OR abs:"volunteered geographic information" OR (abs:"crowdsourcing" AND (abs:"spatial" OR abs:"geographic" OR abs:"map")) OR abs:"OpenStreetMap"'
+      openalex_queries:
+        - "LLM agents social simulation"
+        - "generative agents simulation"
+        - "large language model human mobility"
+        - "urban simulation large language model"
+        - "agent-based model large language model"
+        - "crowdsensing"
+        - "volunteered geographic information"
+    semantic:
+      anchors:
+        - "Simulating society, city residents and human behavior with large language model based generative agents and multi-agent systems"
+        - "Generating or simulating human mobility trajectories, travel behavior and daily activity chains with large language models"
+        - "LLM-enhanced agent-based modeling for urban and social systems"
+        - "Mobile crowdsensing, crowdsourcing, volunteered geographic information and OpenStreetMap data quality"
+
+  - id: codegen
+    name: 通用代码生成
+    profile:
+      description: |
+        研究者背景：地理信息科学方向，主攻大模型生成地理空间代码（团队有 GeoSQL-Eval、PostGISer、CodeGEEnius）。
+        这个方向关注通用的大模型代码生成前沿：代码模型的训练（SFT、强化学习、数据合成、推理蒸馏）、代码 Agent 与仓库级任务、
+        代码生成的评测与基准、数据科学/科学计算等领域的代码生成。
+      directions:
+        - {name: 代码模型训练, weight: 1.0, hint: 代码 SFT、RL（执行反馈/单元测试奖励）、数据合成、推理蒸馏}
+        - {name: 代码 Agent, weight: 1.0, hint: SWE-bench、仓库级任务、工具调用、自我调试}
+        - {name: 代码评测与基准, weight: 1.0, hint: 新基准、评测方法、污染与可靠性}
+        - {name: 领域与数据科学代码, weight: 1.0, hint: 数据分析、科学计算、领域特定语言的代码生成}
+    rubric: |
+      - relevance 相关性：是否是大模型代码生成的新方法、新训练范式、新评测或新发现；顶会级别的系统性工作给高分，
+        只是在某个小场景套用现成模型的 ≤4。
+      - transfer 可借鉴性：方法能否迁移到地理空间代码（PostGIS SQL、GEE 脚本、GeoPandas）生成：训练策略、奖励设计、评测方法、Agent 流程。
+    digest_focus: |
+      讲清楚问题、方法的关键设计、实验设置（基准、模型规模、基线）与结果，以及和同类工作相比真正新的地方。
+      “启发”写这位研究者可以怎么迁移到地理空间代码生成：PostGISer/CodeGEEnius 的训练（SFT/RL/蒸馏）、GeoSQL-Eval 的评测设计、Agent 流程。
+    fetch:
+      arxiv_max_results: 200
+      arxiv_queries:
+        - '(abs:"code generation" OR abs:"code LLM" OR abs:"code LLMs" OR abs:"code language model") AND (abs:"reinforcement learning" OR abs:"fine-tuning" OR abs:"data synthesis" OR abs:"distillation")'
+        - 'abs:"SWE-bench" OR abs:"software engineering agent" OR abs:"coding agent" OR abs:"repository-level code" OR abs:"code agent"'
+        - '(abs:"code generation" OR abs:"code LLM") AND (abs:"benchmark" OR abs:"evaluation")'
+        - '(abs:"data science" OR abs:"data analysis" OR abs:"scientific computing" OR abs:"domain-specific language") AND abs:"code generation"'
+      openalex_queries:
+        - "code generation large language model"
+        - "coding agent"
+        - "SWE-bench"
+        - "repository-level code generation"
+        - "code generation reinforcement learning"
+    semantic:
+      anchors:
+        - "Training large language models for code generation with supervised fine-tuning, reinforcement learning from execution feedback, data synthesis and distillation"
+        - "LLM coding agents for software engineering tasks, repository-level code generation, SWE-bench"
+        - "Benchmarks and evaluation methodology for LLM code generation"
+        - "LLM code generation for data science, data analysis, scientific computing and domain-specific languages"
 
 # ---------- 发表质量 ----------
 quality:

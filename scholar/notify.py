@@ -116,26 +116,54 @@ def skim_md(p):
     return f"- **{link}**　{meta}\n  {p.get('one_liner') or ''}\n"
 
 
-def daily(date, deep, skim, cost=None):
-    """推送当天新增的推荐。deep/skim 是本次新增的论文（已是 public 字段）。"""
+def _track_sections(deep, skim, names):
+    """按方向分组：主方向在前，其余按配置顺序。每个方向一段 markdown。"""
+    order = list(names) if names else []
+    ids = []
+    for p in deep + skim:
+        t = p.get("track") or "geosql"
+        if t not in ids:
+            ids.append(t)
+    ids.sort(key=lambda t: (t != "geosql", order.index(t) if t in order else 99))
+    out = []
+    for t in ids:
+        d = [p for p in deep if (p.get("track") or "geosql") == t]
+        s = [p for p in skim if (p.get("track") or "geosql") == t]
+        parts = [f"## {names.get(t, t) if names else t}　精读 {len(d)} · 速览 {len(s)}\n"]
+        parts += [deep_md(p, i + 1) for i, p in enumerate(d)]
+        if s:
+            parts.append("**速览**\n")
+            parts += [skim_md(p) for p in s]
+        out.append("\n".join(parts))
+    return out
+
+
+def daily(date, deep, skim, cost=None, names=None, max_msgs=3):
+    """推送当天新增的推荐，按方向分组。内容超过一条消息的上限时拆成多条（最多 max_msgs 条，
+    免费版每天 5 条，给网页上传的提醒留余量）；放不下的部分截断并给网页链接。"""
     if not deep and not skim:
         return False
     md = date[5:].replace("-", "/")
-    title = f"地学SQL日报 {md}：精读 {len(deep)} · 速览 {len(skim)}"
-    short = (deep[0].get("title_zh") or deep[0]["title"]) if deep else (skim[0].get("title_zh") or skim[0]["title"])
-    body = [f"**{date} 文献日报**　精读 {len(deep)} 篇 · 速览 {len(skim)} 篇"
-            + (f" · LLM 花费 ${cost:.2f}" if cost else "") + "\n"]
-    if deep:
-        body.append("## 精读\n")
-        body += [deep_md(p, i + 1) for i, p in enumerate(deep)]
-    if skim:
-        body.append("## 速览\n")
-        body += [skim_md(p) for p in skim]
-    body.append(f"\n---\n[打开网页查看全部]({SITE}#day-{date})（需要访问密码）")
-    text = "\n".join(body)
-    if len(text) > MAX_CHARS:  # 太长：速览保留，精读截断
-        text = text[: MAX_CHARS - 200] + f"\n\n……内容过长已截断，[在网页查看完整版]({SITE}#day-{date})"
-    return send(title, text, short)
+    head = (f"**{date} 文献日报**　精读 {len(deep)} 篇 · 速览 {len(skim)} 篇"
+            + (f" · LLM 花费 ${cost:.2f}" if cost else "") + "\n")
+    tail = f"\n---\n[打开网页查看全部]({SITE}#day-{date})（需要访问密码）"
+    msgs, cur = [], head
+    for sec in _track_sections(deep, skim, names or {}):
+        if len(cur) + len(sec) + len(tail) > MAX_CHARS and cur.strip() and len(msgs) < max_msgs - 1:
+            msgs.append(cur)
+            cur = ""
+        cur += "\n" + sec
+    msgs.append(cur)
+    ok = True
+    for k, text in enumerate(msgs):
+        text += tail
+        if len(text) > MAX_CHARS:
+            text = text[: MAX_CHARS - 200] + f"\n\n……内容过长已截断，[在网页查看完整版]({SITE}#day-{date})"
+        part = f"（{k + 1}/{len(msgs)}）" if len(msgs) > 1 else ""
+        title = f"文献日报 {md}{part}：精读 {len(deep)} · 速览 {len(skim)}"
+        first = (deep or skim)[0]
+        ok = send(title, text, (first.get("title_zh") or first["title"])) and ok
+    return ok
 
 
 def upload_done(item):

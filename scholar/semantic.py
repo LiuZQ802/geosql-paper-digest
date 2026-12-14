@@ -7,6 +7,7 @@
 """
 import math
 import os
+import time
 
 import requests
 
@@ -21,10 +22,18 @@ def _ep(cfg):
     return base, key
 
 
-def _post(base, key, path, body, timeout=120):
-    r = _direct.post(base + path, json=body, timeout=(10, timeout), headers={"Authorization": f"Bearer {key}"})
-    r.raise_for_status()
-    return r.json()
+def _post(base, key, path, body, timeout=120, tries=3):
+    for i in range(tries):
+        try:
+            r = _direct.post(base + path, json=body, timeout=(10, timeout), headers={"Authorization": f"Bearer {key}"})
+            r.raise_for_status()
+            return r.json()
+        except requests.ConnectTimeout:
+            raise  # 服务器连不上：不重试，直接退回关键词
+        except requests.RequestException:
+            if i == tries - 1:
+                raise
+            time.sleep(5 * (i + 1))  # 偶发的连接被重置：稍等重试
 
 
 def embed(texts, cfg, batch=32):
@@ -52,7 +61,7 @@ def _norm(v):
 
 
 def doc_text(p, limit=1500):
-    return f"{p['title']}. {(p.get('abstract') or '')[:limit]}"
+    return f"{p['title']}. {(p.get('abstract') or p.get('summary') or '')[:limit]}"
 
 
 def score(papers, cfg):

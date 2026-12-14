@@ -67,8 +67,14 @@ def candidates(papers, cfg):
     向量服务不可用时退回纯关键词。
     """
     cap = cfg["llm"].get("max_candidates", 120)
-    kw = prefilter(papers, cfg["prefilter"])
     sc = cfg.get("semantic") or {}
+    if not cfg.get("prefilter"):  # 新方向没有关键词规则：只看语义分
+        if not semantic.score(papers, sc):
+            return papers[:cap], {"semantic": False}
+        keep = sorted((p for p in papers if p["sem"] >= sc.get("keep_above", 0.45)), key=lambda p: -p["sem"])
+        log(f"semantic prefilter: {len(papers)} → {len(keep)} (≥{sc.get('keep_above', 0.45)}) → cap {cap}")
+        return keep[:cap], {"semantic": True}
+    kw = prefilter(papers, cfg["prefilter"])
     if not sc.get("enabled", True) or not semantic.score(papers, sc):
         return kw[:cap], {"semantic": False}
     kw_ids = {p["uid"] for p in kw}
@@ -93,7 +99,7 @@ def final_score(s, weight):
 def llm_score(llm, papers, cfg):
     profile, lcfg = cfg["profile"], cfg["llm"]
     weights = {d["name"]: d.get("weight", 1.0) for d in profile["directions"]}
-    system = prompts.score_system(profile)
+    system = prompts.score_system(profile, cfg.get("rubric"))
     by_id = {p["uid"]: p for p in papers}
     bs = lcfg.get("score_batch_size", 8)
     batches = [papers[i:i + bs] for i in range(0, len(papers), bs)]
@@ -150,7 +156,7 @@ def digest(llm, paper, cfg):
     if text and not paper.get("code_url"):
         paper["code_url"] = find_code_url(text[:20000])  # 只看正文前部，避免抓到参考文献里别人的仓库
     try:
-        d = llm.chat_json(lcfg["digest_model"], prompts.digest_system(cfg["profile"]),
+        d = llm.chat_json(lcfg["digest_model"], prompts.digest_system(cfg["profile"], cfg),
                           prompts.digest_user(paper, text, src), max_tokens=4000, temperature=0.3)
     except RuntimeError:
         return None
@@ -195,7 +201,8 @@ def translate(llm, papers, cfg, batch_size=4):
 PUBLIC_FIELDS = ["uid", "arxiv_id", "doi", "title", "title_zh", "authors", "venue", "published", "url",
                  "pdf_url", "code_url", "cites_seed", "sources", "abstract", "abstract_zh", "scores", "score",
                  "direction", "one_liner", "digest", "people", "venue_norm", "venue_status", "venue_tier",
-                 "inst_tier", "quality", "quality_reason", "no_abstract", "abstract_src", "fill", "promoted"]
+                 "inst_tier", "quality", "quality_reason", "no_abstract", "abstract_src", "fill", "promoted",
+                 "track", "article_type", "sem"]
 
 
 def public(p):
@@ -204,12 +211,22 @@ def public(p):
     return out
 
 
-def update_index(date_str, day):
+def _count_tracks(day):
+    out = {}
+    for p in day["deep"] + day["skim"]:
+        out[p.get("track") or "geosql"] = out.get(p.get("track") or "geosql", 0) + 1
+    return out
+
+
+def update_index(date_str, day, tracks=None):
     idx = vault.load(DATA / "index.json", {"days": []})
+    if tracks:  # 方向列表（id、名称、顺序），网页据此画方向标签
+        idx["tracks"] = tracks
     idx["days"] = [d for d in idx["days"] if d["date"] != date_str]
     idx["days"].append({
         "date": date_str, "deep": len(day["deep"]), "skim": len(day["skim"]),
-        "top": [p["title"] for p in day["deep"][:3]],
+        "top": [p["title"] for p in sorted(day["deep"], key=lambda p: (p.get("track") or "geosql") != "geosql")[:3]],
+        "tracks": _count_tracks(day),
         "cost_usd": (day["stats"].get("cost") or {}).get("usd"),
         "cost_est": (day["stats"].get("cost") or {}).get("estimated", False),
         "preview": day.get("preview", False)})
@@ -218,126 +235,243 @@ def update_index(date_str, day):
     vault.save(DATA / "index.json", idx)
 
 
+def _deep_merge(base, over):
+    out = dict(base)
+    for k, v in (over or {}).items():
+        out[k] = _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def track_configs(cfg):
+    """把配置展开成方向列表（按处理顺序）：期刊全收 → 主方向 → 其余方向。
+    每个方向是一份完整的 cfg（继承 llm / quality 等全局配置），流水线代码对所有方向一视同仁。"""
+    mt = cfg.get("main_track") or {"id": "geosql", "name": "GeoSQL"}
+    main_t = {**cfg, "id": mt["id"], "name": mt["name"], "mode": "search", "main": True}
+    d = cfg.get("track_defaults") or {}
+    self_hosted = list((cfg["llm"].get("endpoints") or {}).keys())
+    others = []
+    for t in cfg.get("tracks") or []:
+        llm_cfg = {**cfg["llm"], "max_candidates": t.get("max_candidates", d.get("max_candidates", 150))}
+        if self_hosted:  # 新方向只用自建模型：不产生中转站费用
+            for k in ("score_model", "aux_model", "digest_model"):
+                llm_cfg[k] = self_hosted
+        others.append({
+            **cfg, "id": t["id"], "name": t["name"], "main": False,
+            "mode": t.get("mode", d.get("mode", "search")),
+            "journal": t.get("journal"), "lookback_days": t.get("lookback_days", 7),
+            "max_per_run": t.get("max_per_run", 10),
+            "profile": t["profile"], "rubric": t.get("rubric"), "digest_focus": t.get("digest_focus"),
+            "fetch": _deep_merge(d.get("fetch") or {}, t.get("fetch")),
+            "prefilter": None,
+            "semantic": {**{k: v for k, v in cfg["semantic"].items() if k not in ("anchors",)},
+                         **(d.get("semantic") or {}), **(t.get("semantic") or {})},
+            "select": _deep_merge(d.get("select") or {}, t.get("select")),
+            "llm": llm_cfg, "seeds": [], "team_papers": []})
+    first = [t for t in others if t["mode"] == "journal_all"]
+    return first + [main_t] + [t for t in others if t["mode"] != "journal_all"]
+
+
+def _seen_keys(tc, p):
+    """“已读”按方向分开记：主方向沿用旧格式；其他方向加前缀，同一篇论文可以被不同方向各评估一次。"""
+    keys = sources.seen_keys(p)
+    return keys if tc["main"] else [f"{tc['id']}|{k}" for k in keys]
+
+
+def fetch_track(tc, today, args):
+    f = tc["fetch"]
+    if tc["mode"] in ("journal_all", "journal_filter"):
+        from . import nature
+        j = tc["journal"]
+        return nature.fetch_journal(j["code"], j["name"], today - dt.timedelta(days=tc["lookback_days"]))
+    raw = []
+    raw += sources.fetch_arxiv(f.get("arxiv_queries") or [], today - dt.timedelta(days=f["arxiv_lookback_days"]),
+                               f.get("arxiv_max_results", 150))
+    raw += sources.fetch_openalex(f.get("openalex_queries") or [],
+                                  today - dt.timedelta(days=f["openalex_lookback_days"]))
+    if tc["main"]:
+        raw += sources.fetch_s2_recommendations(tc.get("seeds") or [],
+                                                today - dt.timedelta(days=f["s2_lookback_days"]))
+        raw += sources.fetch_scopus(f.get("scopus_queries") or [],
+                                    today - dt.timedelta(days=args.scopus_days or f.get("scopus_lookback_days", 7)))
+        raw += sources.fetch_citing_papers(tc.get("team_papers") or [],
+                                           today - dt.timedelta(days=f.get("citation_lookback_days", 60)))
+    return raw
+
+
+def run_track(tc, llm, today, seen, shown, old_day, args):
+    """跑一个方向的完整流水线。返回 (deep, skim, stats)；deep/skim 已打上 track 标记。"""
+    t0, tid, sel = time.time(), tc["id"], tc["select"]
+    log(f"===== track {tid} · {tc['name']} ({tc['mode']}) =====")
+    from .pool import _is_shown
+    raw = fetch_track(tc, today, args)
+    for p in raw:
+        p["code_url"] = p.get("code_url") or find_code_url(f"{p['abstract']} {p.get('comment', '')}")
+        p["track"] = tid
+    papers = sources.dedupe([p for p in raw if p["title"]])
+    fresh = [p for p in papers if not any(k in seen for k in _seen_keys(tc, p)) and not _is_shown(p, shown)]
+    log(f"[{tid}] fetched {len(raw)} → unique {len(papers)} → new {len(fresh)}")
+    stats = {"name": tc["name"], "fetched": len(raw), "unique": len(papers), "unseen": len(fresh)}
+
+    if tc["mode"] == "journal_all":
+        from . import nature
+        cands = sorted(fresh, key=lambda p: p["published"])[: tc["max_per_run"]]  # 先处理积压的旧文章
+        for p in cands:
+            nature.fill_abstract(p)
+    else:
+        cands, sem_info = candidates(fresh, tc)
+        if tc["mode"] == "journal_filter":
+            pass  # 先凭标题 + 编辑简介打分，入选的再去文章页抓完整摘要（见下方 shortlist）
+        elif not args.no_llm:
+            recover_abstracts(cands)
+        stats.update({k: v for k, v in sem_info.items() if k != "semantic"})
+    stats["candidates"] = len(cands)
+    if args.no_llm or not cands:
+        stats.update(deep=0, skim=0, seconds=round(time.time() - t0))
+        return [], [], stats
+
+    ranked = sorted(llm_score(llm, cands, tc), key=lambda p: -p["score"])
+    if tc["mode"] == "journal_all":
+        deep, skim = list(ranked), []
+        enrich(llm, deep, tc)
+    else:
+        shortlist = [p for p in ranked if p["score"] >= sel["skim_min_score"]][: sel.get("max_shortlist", 25)]
+        if tc["mode"] == "journal_filter":
+            from . import nature
+            for p in shortlist:
+                nature.fill_abstract(p)
+        find_oa_pdfs(shortlist)
+        enrich(llm, shortlist, tc)
+        deep, skim = select(shortlist, sel)
+        cpool = load_pool(today, sel.get("pool_days", 21))
+        now = {p["uid"] for p in deep + skim}
+        add_to_pool(cpool, [p for p in ranked if p["uid"] not in now
+                            and p["score"] >= sel.get("pool_min_score", 4.5)], today, public)
+        mine = [p for p in old_day["deep"] + old_day["skim"] if (p.get("track") or "geosql") == tid]
+        have_deep = sum(1 for p in old_day["deep"] if (p.get("track") or "geosql") == tid)
+        deep, skim = fill_minimum(llm, tc, deep, skim, cpool, have_deep, len(mine), track=tid)
+    with ThreadPoolExecutor(tc["llm"].get("concurrency", 4)) as ex:
+        for p, d in zip(deep, ex.map(lambda p: digest(llm, p, tc), deep)):
+            p["digest"] = d
+    failed = {p["uid"] for p in deep if not p.get("digest")}
+    if failed:
+        log(f"[{tid}] digest failed for {len(failed)} paper(s), will retry next run")
+    if tc["mode"] != "journal_all":
+        for p in deep:
+            if p["uid"] in failed and p.get("fill"):
+                cpool[p["uid"]] = {**public(p), "pooled_at": today.isoformat()}
+        save_pool(cpool)
+    deep = [p for p in deep if p["uid"] not in failed]
+    translate(llm, deep + skim, tc)
+    for p in deep + skim:
+        p["track"] = tid
+    for p in cands:  # 打过分的记为本方向已读；解读失败的不记，下次重试
+        if "score" in p and p["uid"] not in failed:
+            seen.update(_seen_keys(tc, p))
+    stats.update(scored=len(ranked), deep=len(deep), skim=len(skim), seconds=round(time.time() - t0))
+    return deep, skim, stats
+
+
+def _selfhosted_ok(llm, cfg):
+    names = list((cfg["llm"].get("endpoints") or {}).keys())
+    if not names:
+        return False
+    try:
+        llm.chat_json(names, "只输出 JSON", '输出 {"ok": true}', max_tokens=200, retries=1)
+        return True
+    except RuntimeError as e:
+        log("self-hosted models unavailable — extra tracks skipped today:", e)
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", help="日期 YYYY-MM-DD，默认今天")
     ap.add_argument("--no-llm", action="store_true", help="只检索和粗筛，不调用 LLM")
     ap.add_argument("--scopus-days", type=int, help="临时放宽 Scopus 回看天数（补检用）")
+    ap.add_argument("--tracks", help="只跑这些方向（逗号分隔 id），默认全部")
     args = ap.parse_args()
 
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     today = dt.date.fromisoformat(args.date) if args.date else dt.date.today()
-    f, sel = cfg["fetch"], cfg["select"]
     t0 = time.time()
+    tracks = track_configs(cfg)
+    if args.tracks:
+        want = set(args.tracks.split(","))
+        tracks = [t for t in tracks if t["id"] in want]
 
-    # 1. 检索
-    raw = []
-    raw += sources.fetch_arxiv(f["arxiv_queries"], today - dt.timedelta(days=f["arxiv_lookback_days"]),
-                               f.get("arxiv_max_results", 150))
-    raw += sources.fetch_openalex(f["openalex_queries"], today - dt.timedelta(days=f["openalex_lookback_days"]))
-    raw += sources.fetch_s2_recommendations(cfg.get("seeds") or [],
-                                            today - dt.timedelta(days=f["s2_lookback_days"]))
-    raw += sources.fetch_scopus(f.get("scopus_queries") or [],
-                                today - dt.timedelta(days=args.scopus_days or f.get("scopus_lookback_days", 7)))
-    raw += sources.fetch_citing_papers(cfg.get("team_papers") or [],
-                                       today - dt.timedelta(days=f.get("citation_lookback_days", 60)))
-    for p in raw:
-        p["code_url"] = p.get("code_url") or find_code_url(f"{p['abstract']} {p.get('comment', '')}")
-    papers = sources.dedupe([p for p in raw if p["title"]])
-
-    # 2. 过滤已经看过的
+    from .pool import _displayed_keys
+    from .util import norm_title
     seen = set(read_json(STATE / "seen.json", []))
-    fresh = [p for p in papers if not any(k in seen for k in sources.seen_keys(p))]
-    log(f"fetched {len(raw)} → unique {len(papers)} → unseen {len(fresh)}")
+    shown = _displayed_keys()  # 以前任何方向展示过的论文，其他方向不再重复展示
+    path = DATA / "daily" / f"{today.isoformat()}.json"
+    old = vault.load(path, None)
+    old_day = old if old and not old.get("preview") else {"deep": [], "skim": []}
+    llm = None if args.no_llm else LLM(cfg["llm"])
+    extra_ok = args.no_llm or _selfhosted_ok(llm, cfg)
 
-    # 3. 关键词粗筛
-    cands, sem_info = candidates(fresh, cfg)
-    log(f"prefilter kept {len(cands)}")
-    if not args.no_llm:
-        recover_abstracts(cands)  # 付费期刊（尤其 Elsevier）常缺摘要：用 Elsevier API / S2 / Crossref 补
+    deep, skim, tstats = [], [], {}
+    for tc in tracks:
+        if not tc["main"] and not extra_ok:
+            tstats[tc["id"]] = {"name": tc["name"], "skipped": "自建模型不可用"}
+            continue
+        try:
+            d, s, st = run_track(tc, llm, today, seen, shown, old_day, args)
+        except Exception as e:  # noqa: BLE001  一个方向出错不影响其他方向
+            import traceback
+            log(f"track {tc['id']} crashed:", e, traceback.format_exc()[-800:])
+            tstats[tc["id"]] = {"name": tc["name"], "error": str(e)[:200]}
+            continue
+        deep += d
+        skim += s
+        tstats[tc["id"]] = st
+        for p in d + s:  # 今天已被某个方向选中的，后面的方向不再选
+            shown.update({p["uid"], "t:" + norm_title(p["title"])})
+        if not args.no_llm:
+            write_json(STATE / "seen.json", sorted(seen))  # 每个方向跑完就存，中途中断也不丢
 
-    stats = {"fetched": len(raw), "unique": len(papers), "unseen": len(fresh), "candidates": len(cands), **{k: v for k, v in sem_info.items() if k != "semantic"}}
-
-    if args.no_llm:
-        for p in cands:
-            p["score"] = p["pre_score"]
-            p["one_liner"] = "（预览模式：未调用 LLM，按关键词命中排序）命中：" + "、".join(p["pre_hits"][:6])
-        ranked = cands
-        deep, skim = ranked[:sel["max_deep"]], ranked[sel["max_deep"]:sel["max_deep"] + sel["max_skim"]]
-    else:
-        llm = LLM(cfg["llm"])
-        ranked = sorted(llm_score(llm, cands, cfg), key=lambda p: -p["score"])
-        # 短名单：够得上速览的论文，补全作者/单位/期刊并分级
-        shortlist = [p for p in ranked if p["score"] >= sel["skim_min_score"]][: sel.get("max_shortlist", 25)]
-        find_oa_pdfs(shortlist)  # Scopus/OpenAlex 来的论文补开放获取 PDF（PVLDB、作者自存稿、arXiv 版本）
-        enrich(llm, shortlist, cfg)
-        deep, skim = select(shortlist, sel)
-        # 候选池 + 每日保底：没入选但分数不太低的进池；今天不够数时从池里补位（页面标“补位”）
-        cpool = load_pool(today, sel.get("pool_days", 21))
-        shown_now = {p["uid"] for p in deep + skim}
-        add_to_pool(cpool, [p for p in ranked if p["uid"] not in shown_now
-                            and p["score"] >= sel.get("pool_min_score", 4.5)], today, public)
-        old_day = vault.load(DATA / "daily" / f"{today.isoformat()}.json", None) or {"deep": [], "skim": []}
-        deep, skim = fill_minimum(llm, cfg, deep, skim, cpool,
-                                  len(old_day["deep"]), len(old_day["deep"]) + len(old_day["skim"]))
-        with ThreadPoolExecutor(cfg["llm"].get("concurrency", 4)) as pool:
-            for p, d in zip(deep, pool.map(lambda p: digest(llm, p, cfg), deep)):
-                p["digest"] = d
-        # 解读失败（多为接口临时故障）的论文不记为已读、不进今天的精读，明天自动重试
-        failed = {p["uid"] for p in deep if not p.get("digest")}
-        if failed:
-            log(f"digest failed for {len(failed)} paper(s), will retry next run")
-        for p in deep:
-            if p["uid"] in failed and p.get("fill"):  # 补位的解读失败：放回候选池
-                cpool[p["uid"]] = {**public(p), "pooled_at": today.isoformat()}
-        deep = [p for p in deep if p["uid"] not in failed]
-        save_pool(cpool)
-        translate(llm, deep + skim, cfg)
-        # 已打过分的都记为已读，避免明天重复花钱
-        for p in cands:
-            if "score" in p and p["uid"] not in failed:
-                seen.update(sources.seen_keys(p))
-        write_json(STATE / "seen.json", sorted(seen))
-        stats["scored"] = len(ranked)
-
-    stats.update(deep=len(deep), skim=len(skim), seconds=round(time.time() - t0),
-                 tokens=USAGE["prompt_tokens"] + USAGE["completion_tokens"], llm_calls=USAGE["calls"])
+    stats = {"fetched": sum(v.get("fetched", 0) for v in tstats.values()),
+             "candidates": sum(v.get("candidates", 0) for v in tstats.values()),
+             "scored": sum(v.get("scored", 0) for v in tstats.values()),
+             "tracks": tstats, "deep": len(deep), "skim": len(skim), "seconds": round(time.time() - t0),
+             "tokens": USAGE["prompt_tokens"] + USAGE["completion_tokens"], "llm_calls": USAGE["calls"]}
     if not args.no_llm:
         stats["cost"] = llm.cost()
         if stats["cost"]:
             log(f"cost ≈ ${stats['cost']['usd']:.3f} (relay quota)")
 
     # 同一天多次运行：合并而不是覆盖
-    path = DATA / "daily" / f"{today.isoformat()}.json"
-    old = vault.load(path, None)
     new_deep, new_skim = [public(p) for p in deep], [public(p) for p in skim]  # 本次新增（用于微信推送）
     if old and not old.get("preview") and not args.no_llm:
-        # 同一天多次运行：花费、token 累加
         old_cost = (old.get("stats") or {}).get("cost") or {}
         if old_cost.get("usd") is not None:
             new_cost = stats.get("cost") or {"usd": 0}
             stats["cost"] = {**new_cost, "usd": round(new_cost["usd"] + old_cost["usd"], 4),
                              "estimated": bool(old_cost.get("estimated"))}
         stats["tokens"] = stats.get("tokens", 0) + (old.get("stats") or {}).get("tokens", 0)
+        stats["tracks"] = {**((old.get("stats") or {}).get("tracks") or {}), **tstats}
         known = {p["uid"] for p in old["deep"] + old["skim"]}
         new_deep = [p for p in new_deep if p["uid"] not in known]
         new_skim = [p for p in new_skim if p["uid"] not in known]
-        deep = [*old["deep"], *[public(p) for p in deep if p["uid"] not in known]]
-        skim = [*old["skim"], *[public(p) for p in skim if p["uid"] not in known]]
-        deep.sort(key=lambda p: -p.get("score", 0))
-        skim.sort(key=lambda p: -p.get("score", 0))
+        deep = [*old["deep"], *new_deep]
+        skim = [*old["skim"], *new_skim]
+        stats["deep"], stats["skim"] = len(deep), len(skim)
     else:
-        deep, skim = [public(p) for p in deep], [public(p) for p in skim]
+        deep, skim = new_deep, new_skim
+    deep.sort(key=lambda p: -p.get("score", 0))
+    skim.sort(key=lambda p: -p.get("score", 0))
 
     day = {"date": today.isoformat(), "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
            "stats": stats, "deep": deep, "skim": skim}
     if args.no_llm:
         day["preview"] = True
+        log(f"preview only (not saved): {stats}")
+        return
     vault.save(path, day)
-    update_index(today.isoformat(), day)
+    update_index(today.isoformat(), day, [{"id": t["id"], "name": t["name"]} for t in
+                                          sorted(track_configs(cfg), key=lambda t: not t["main"])])
     log(f"done: {len(deep)} deep, {len(skim)} skim, {stats['tokens']} tokens, {stats['seconds']}s → {path}")
-    if not args.no_llm:
-        notify.daily(today.isoformat(), new_deep, new_skim, ((stats.get("cost") or {}).get("usd")))
+    names = {t["id"]: t["name"] for t in track_configs(cfg)}
+    notify.daily(today.isoformat(), new_deep, new_skim, ((stats.get("cost") or {}).get("usd")), names)
 
 
 if __name__ == "__main__":

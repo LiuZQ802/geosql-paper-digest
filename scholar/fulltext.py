@@ -53,6 +53,10 @@ def from_pdf(url):
 def get_fulltext(paper, max_chars=60000):
     """返回 (正文, 来源说明)。"""
     attempts = []
+    if "nature.com/articles/" in (paper.get("url") or ""):
+        from . import nature
+        attempts.append(("nature.com 全文", lambda: nature.fulltext(paper)))
+        attempts.append(("nature.com PDF", lambda: from_pdf(paper["url"] + ".pdf")))
     if paper.get("arxiv_id"):
         attempts.append(("arXiv HTML", lambda: from_arxiv_html(paper["arxiv_id"])))
     if paper.get("pdf_url"):

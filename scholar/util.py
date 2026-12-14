@@ -13,7 +13,7 @@ _session = requests.Session()
 _session.headers["User-Agent"] = UA
 
 # 出版社接口要用机构网络出口（不走本机代理），否则拿不到授权全文
-DIRECT_HOSTS = ("api.elsevier.com", "link.springer.com", "api.springernature.com")
+DIRECT_HOSTS = ("api.elsevier.com", "link.springer.com", "api.springernature.com", "www.nature.com")
 _direct = requests.Session()
 _direct.trust_env = False          # 忽略 HTTP(S)_PROXY 环境变量
 _direct.headers["User-Agent"] = UA

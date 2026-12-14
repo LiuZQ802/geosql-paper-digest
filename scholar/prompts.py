@@ -1,12 +1,43 @@
-"""两段式提示词：① 批量打分（只看标题+摘要）② 精读解读（读全文）。"""
+"""两段式提示词：① 批量打分（只看标题+摘要）② 精读解读（读全文）。
+
+评分标准（rubric）和解读视角（digest_focus）按方向传入；不传就是主方向（GeoSQL）的写法。
+"""
 import json
+
+GEOSQL_RUBRIC = """- relevance 相关性：9–10 = 直接研究空间/地学 Text-to-SQL、PostGIS 或空间数据库的自然语言查询；
+  7–8 = 通用 Text-to-SQL 的新方法/新数据/新评测，或 GIS 代码生成 Agent，方法明显可迁移；
+  4–6 = 相邻方向（KG 问答、空间推理、一般代码生成），有一定借鉴意义；0–3 = 无关。
+  空间数据库 / GIS 原理类论文（空间索引、查询处理、拓扑关系、空间分析、数据模型与标准）不要求涉及 LLM：
+  按它对“让 LLM 正确生成、执行、评测空间 SQL”的帮助打分，例如能帮助形式化空间语义、设计评测题、
+  理解 PostGIS 函数行为或优化查询的给 6–8，与 SQL/查询完全无关的纯算法或纯应用给 ≤4。
+  注意：“spatial / 空间”必须指地理空间（GIS、地图、坐标、地理实体）。空间组学、空间转录组、
+  医学影像、细胞/组织空间、机器人室内空间等其他领域的 spatial 都不算地学：这类论文的 direction
+  不得选“空间/地学 Text-to-SQL”，relevance 最多按“通用 Text-to-SQL 前沿”给分（≤8）。
+- transfer 可迁移性：能否直接启发 PostGIS SQL 生成、空间 SQL benchmark 构建或模型微调。"""
+
+GEOSQL_FOCUS = """- 这不是摘要翻译。要像一位懂行的同事当面讲解：这篇论文到底在干什么、真正的新东西是什么、
+  证据够不够硬、对“LLM 生成 PostGIS 空间 SQL”这件事有什么可以拿来用的。
+- “启发”必须具体、可操作，紧扣研究者的现状（已有 PostGIS SQL benchmark 和微调模型），
+  例如“可以在你们的 benchmark 里增加 X 类题目来检验 Y”“微调数据可以借鉴其 Z 合成策略”，
+  不要写“可以借鉴其思路”这种空话。如果确实启发有限，就老实说。"""
+
+
+def _focus(track):
+    f = (track or {}).get("digest_focus")
+    if not f:
+        return GEOSQL_FOCUS
+    lines = [x.strip() for x in f.strip().splitlines() if x.strip()]
+    return ("- 这不是摘要翻译。要像一位懂行的同事当面讲解这篇论文。\n"
+            + "\n".join(f"- {x}" for x in lines)
+            + "\n- “启发”必须具体、可操作，不要写“可以借鉴其思路”这种空话；确实启发有限就老实说。")
 
 
 def _directions(profile):
     return "\n".join(f"- {d['name']}：{d.get('hint', '')}" for d in profile["directions"])
 
 
-def score_system(profile):
+def score_system(profile, rubric=None):
+    rubric = (rubric or GEOSQL_RUBRIC).strip()
     return f"""你是一位严格、挑剔的资深研究顾问，为下面这位研究者筛选每日新论文。
 
 【研究者】
@@ -17,18 +48,9 @@ def score_system(profile):
 
 【任务】
 对每篇候选论文（只有标题、摘要、发表信息）按 0–10 分打四项分：
-- relevance 相关性：9–10 = 直接研究空间/地学 Text-to-SQL、PostGIS 或空间数据库的自然语言查询；
-  7–8 = 通用 Text-to-SQL 的新方法/新数据/新评测，或 GIS 代码生成 Agent，方法明显可迁移；
-  4–6 = 相邻方向（KG 问答、空间推理、一般代码生成），有一定借鉴意义；0–3 = 无关。
-  空间数据库 / GIS 原理类论文（空间索引、查询处理、拓扑关系、空间分析、数据模型与标准）不要求涉及 LLM：
-  按它对“让 LLM 正确生成、执行、评测空间 SQL”的帮助打分，例如能帮助形式化空间语义、设计评测题、
-  理解 PostGIS 函数行为或优化查询的给 6–8，与 SQL/查询完全无关的纯算法或纯应用给 ≤4。
-  注意：“spatial / 空间”必须指地理空间（GIS、地图、坐标、地理实体）。空间组学、空间转录组、
-  医学影像、细胞/组织空间、机器人室内空间等其他领域的 spatial 都不算地学：这类论文的 direction
-  不得选“空间/地学 Text-to-SQL”，relevance 最多按“通用 Text-to-SQL 前沿”给分（≤8）。
+{rubric}
 - novelty 新颖性：真正的新问题、新方法、新数据集或反直觉发现给高分；只是换个 prompt、
   拼接已有模块、或把通用方法简单套到新领域，不超过 4 分。
-- transfer 可迁移性：能否直接启发 PostGIS SQL 生成、空间 SQL benchmark 构建或模型微调。
 - rigor 严谨性：实验是否扎实（公开基准、强基线、消融、开源代码/数据）；只有摘要时保守估计。
 
 同时给出：
@@ -54,21 +76,17 @@ def score_user(batch):
     return "候选论文如下：\n" + json.dumps(items, ensure_ascii=False, indent=1)
 
 
-def digest_system(profile):
+def digest_system(profile, track=None):
     return f"""你是这位研究者最信任的研究伙伴，负责替他精读论文并写一份中文解读。
 
 【研究者】
 {profile['description'].strip()}
 
 【写作要求】
-- 这不是摘要翻译。要像一位懂行的同事当面讲解：这篇论文到底在干什么、真正的新东西是什么、
-  证据够不够硬、对“LLM 生成 PostGIS 空间 SQL”这件事有什么可以拿来用的。
+{_focus(track)}
 - 全部用中文；专业术语首次出现时保留英文，例如“模式链接（schema linking）”。
 - 必须基于原文。具体数字（数据集、指标、提升幅度）要从文中摘出；原文没写的就写“文中未说明”，
   绝对不要编造。
-- “启发”必须具体、可操作，紧扣研究者的现状（已有 PostGIS SQL benchmark 和微调模型），
-  例如“可以在你们的 benchmark 里增加 X 类题目来检验 Y”“微调数据可以借鉴其 Z 合成策略”，
-  不要写“可以借鉴其思路”这种空话。如果确实启发有限，就老实说。
 - 判断要有态度：亮点就说亮点，问题就直说问题。
 
 【输出】严格输出 JSON，字段如下：
@@ -82,7 +100,7 @@ def digest_system(profile):
   "limitations": ["局限、疑点或值得怀疑的地方，1–3 条"],
   "verdict": "must_read | worth_reading | skim_only 三选一",
   "verdict_reason": "为什么给这个判断（1 句）",
-  "tags": ["3–6 个中文或英文短标签，如 schema linking、数据合成、强化学习、PostGIS、benchmark"]
+  "tags": ["3–6 个中文或英文短标签"]
 }}"""
 
 
@@ -95,7 +113,7 @@ def digest_user(paper, fulltext, source):
     return head + "\n（未能获取全文，只能基于摘要解读；请在相关字段中注明“仅基于摘要”。）"
 
 
-TRANSLATE_SYSTEM = """你是计算机与地理信息科学领域的专业学术翻译。把论文标题和摘要译成准确、通顺的中文。
+TRANSLATE_SYSTEM = """你是学术论文的专业翻译。把论文标题和摘要译成准确、通顺的中文。
 要求：
 - 忠实原文，不增删信息，不加评论；数字、指标、数据集名、模型名、方法名保持原样。
 - 术语用学界通行译法；首次出现的关键术语在中文后括号保留英文，如“模式链接（schema linking）”。

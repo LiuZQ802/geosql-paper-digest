@@ -40,13 +40,14 @@ def _rank(p):
     return p["score"] + QUALITY_BONUS.get(p.get("quality"), 0)
 
 
-def fill_minimum(llm, cfg, deep, skim, pool, have_deep=0, have_total=0):
+def fill_minimum(llm, cfg, deep, skim, pool, have_deep=0, have_total=0, track="geosql"):
     """不够保底数量时从候选池补位（原地修改 pool）。返回新的 deep, skim。"""
     sel = cfg["select"]
     need_deep = max(0, sel.get("min_deep", 1) - have_deep - len(deep))
     shown = {p["uid"] for p in deep + skim}
     elsewhere = _displayed_keys()
-    cands = sorted((p for p in pool.values() if p["uid"] not in shown and not _is_shown(p, elsewhere)),
+    cands = sorted((p for p in pool.values() if p["uid"] not in shown and not _is_shown(p, elsewhere)
+                    and (p.get("track") or "geosql") == track),
                    key=lambda p: -p["score"])
     if need_deep:
         # 候选：今天的速览（分数够、只是发表质量没达标）+ 候选池
