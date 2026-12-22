@@ -12,7 +12,8 @@
 | Semantic Scholar 推荐 | 8 篇种子论文（含团队 3 篇）的相似论文 | 仅 GeoSQL | 45 天 | 发现关键词搜不到的近似工作 |
 | OpenAlex 引用追踪 | 引用 GeoSQL-Eval / PostGISer / CodeGEEnius 的新论文 | 仅 GeoSQL | 60 天 | 直接放行进入打分 |
 | nature.com 研究论文栏目 | 逐页读取 Nature Cities、Nature Human Behaviour、Nature Climate Change 的 research-articles | 三本子刊 | 首次 30 天，之后只处理新文章 | 不含 Comment、News & Views、Matters Arising |
-| nature.com 研究论文栏目 | 逐页读取 Nature Communications 的 research-articles | NC · 地理 | 4 天 | 每天约 40 篇，全部交给模型判断是否属于地理研究 |
+| nature.com 研究论文栏目 | 逐页读取 Nature Communications 的 research-articles | NC · 地理 | 14 天 | 每天约 40 篇，全部交给模型判断是否属于地理研究；抓取失败会重试，回看两周自动补漏 |
+| nature.com 研究论文栏目 | 逐页读取 Nature 正刊和 Nature Geoscience 的 research-articles | Nature / Nature Geoscience · 地理 | 14 天 | Nature 每天约 4 篇，Nature Geoscience 每周几篇；范围与 NC · 地理相同，全部交给模型判断 |
 | 网页手动添加 | 链接或上传 PDF | “我的上传” | — | 走同一套解读流程 |
 
 辅助渠道（不用于发现新论文）：
@@ -30,7 +31,7 @@
 3. **粗筛**（不调用大模型）：
    - GeoSQL：关键词打分 ≥ 3，结合语义相似度（Qwen3-Embedding）。语义分 < 0.40 的剔除；≥ 0.50 的即使关键词没命中也捞回。
    - 表征、群智、代码生成：语义相似度 ≥ 0.45。
-   - NC · 地理、三本子刊：全部放行。
+   - NC · 地理、Nature / Nature Geoscience · 地理、三本子刊：全部放行。
    - 按语义分排序截断：每个方向最多 150 篇（GeoSQL 200 篇）。
 4. **补摘要**：缺摘要的按辅助渠道补。
 5. **打分**：自建 Qwen4-35B-A3B，每批 5 篇，看标题、摘要、发表信息，打四项分。
@@ -43,7 +44,7 @@
 运行与模型：
 
 - **运行时间**：每天 09:00 本机运行；本机没有运行时，11:00 由 GitHub Actions 补跑。
-- **模型**：全部任务使用自建 Qwen（两个实例轮流使用）。GeoSQL 方向在 Qwen 不可用时退回中转站（mimo、kimi）；其他方向只用 Qwen，Qwen 不可用就当天跳过、第二天补上。
+- **模型**：全部任务只用 GPUStack 上自建的 Qwen（两个实例轮流使用，某个不可用时自动跳过）。Qwen 不可用的那天没有新论文，只有候选池补位；未打分的论文不记为已读，恢复后自动补上。
 - **随机性**：只来自大模型。打分温度 0，解读温度 0.3。
 
 ## 3. 保留标准

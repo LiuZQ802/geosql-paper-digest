@@ -351,6 +351,37 @@ tracks:
         - "Remote sensing and Earth observation, satellite data, geospatial big data, spatial statistics and GeoAI methods for mapping"
     select: {max_deep: 3, max_skim: 8, deep_quality: [A, B, C]}
 
+  - id: nature_geo
+    name: Nature / Nature Geoscience · 地理
+    mode: journal_filter
+    journal:
+      - {code: nature, name: Nature}
+      - {code: ngeo, name: Nature Geoscience}
+    lookback_days: 14         # Nature 每天约 4 篇研究论文、Nature Geoscience 每周几篇；回看两周，已读的自动去重
+    profile:
+      description: |
+        研究者背景：地理信息科学方向，主攻大模型生成地理空间代码（团队有 GeoSQL-Eval、PostGISer、CodeGEEnius）。
+        这个栏目从 Nature 正刊和 Nature Geoscience 的研究论文里挑出与地理学相关的研究：人文与城市地理、
+        自然地理与灾害、气候与环境变化的空间影响、遥感与地理大数据方法。
+      directions:
+        - {name: 人文与城市地理, weight: 1.0, hint: 城市、人口、迁移、移动性、可达性、土地利用、社会经济空间格局}
+        - {name: 自然地理与灾害, weight: 1.0, hint: 水文、地貌、土壤、植被、自然灾害、地表过程}
+        - {name: 气候与环境的空间影响, weight: 1.0, hint: 气候变化影响与适应、环境暴露、生态系统服务的空间格局}
+        - {name: 遥感与地理数据方法, weight: 1.0, hint: 遥感反演、地理大数据、空间统计与建模、GeoAI}
+    rubric: |
+      - relevance 相关性：是否是地理学研究（有明确的空间尺度、地理格局或地理过程）；非地理研究（纯生物医学、材料、物理、
+        纯地球物理/地球化学机理等）给 0–2。有空间数据与空间分析方法、全球/区域尺度格局分析的给高分。
+      - transfer 可借鉴性：研究问题、数据、方法能否被地理信息/GeoAI 研究借鉴（新数据集、可复现的空间分析流程、新指标）。
+    digest_focus: *journal_focus
+    semantic:
+      keep_above: 0         # 卡片只有标题+一句话简介：全部交给 Qwen 判断是否地理研究
+      anchors:
+        - "Human and urban geography: cities, population, migration, human mobility, accessibility, land use and socio-economic spatial patterns"
+        - "Physical geography and natural hazards: hydrology, geomorphology, soils, vegetation, floods, droughts, landslides, earth surface processes"
+        - "Spatial impacts of climate change and environmental exposure across regions and countries, adaptation and vulnerability mapping"
+        - "Remote sensing and Earth observation, satellite data, geospatial big data, spatial statistics and GeoAI methods for mapping"
+    select: {max_deep: 3, max_skim: 6, deep_quality: [A, B, C]}
+
   # ---------------- 检索类方向 ----------------
   - id: georep
     name: 地理空间表征学习

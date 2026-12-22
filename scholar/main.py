@@ -326,8 +326,9 @@ def fetch_track(tc, today, args):
     f = tc["fetch"]
     if tc["mode"] in ("journal_all", "journal_filter"):
         from . import nature
-        j = tc["journal"]
-        return nature.fetch_journal(j["code"], j["name"], today - dt.timedelta(days=tc["lookback_days"]))
+        js = tc["journal"] if isinstance(tc["journal"], list) else [tc["journal"]]  # 可以是多本期刊
+        since = today - dt.timedelta(days=tc["lookback_days"])
+        return [p for j in js for p in nature.fetch_journal(j["code"], j["name"], since)]
     raw = []
     raw += sources.fetch_arxiv(f.get("arxiv_queries") or [], today - dt.timedelta(days=f["arxiv_lookback_days"]),
                                f.get("arxiv_max_results", 150))
