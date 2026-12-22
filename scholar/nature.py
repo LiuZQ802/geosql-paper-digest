@@ -7,7 +7,9 @@
 import datetime as dt
 import html
 import re
+import time
 
+import requests
 from bs4 import BeautifulSoup
 
 from .util import _direct, log
@@ -21,7 +23,16 @@ CARD_RX = re.compile(r'<article class="u-full-height c-card.*?</article>', re.S)
 
 
 def _get(url, **kw):
-    return _direct.get(url, headers=UA, timeout=(10, 60), **kw)
+    """nature.com 偶尔直接断开连接（ConnectionReset）或返回 429/5xx：间隔递增重试 4 次。"""
+    for i, wait in enumerate((5, 20, 60, 0)):
+        try:
+            r = _direct.get(url, headers=UA, timeout=(10, 60), **kw)
+            if r.status_code < 500 and r.status_code != 429 or not wait:
+                return r
+        except requests.RequestException:
+            if not wait:
+                raise
+        time.sleep(wait)
 
 
 def _text(s):

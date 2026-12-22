@@ -326,7 +326,7 @@ tracks:
     name: Nature Communications · 地理
     mode: journal_filter
     journal: {code: ncomms, name: Nature Communications}
-    lookback_days: 4          # 每天约 40 篇，回看几天防止漏抓；已读的自动去重
+    lookback_days: 14         # 每天约 40 篇研究论文；回看两周，某天抓取失败后续会自动补上；已读的自动去重
     profile:
       description: |
         研究者背景：地理信息科学方向，主攻大模型生成地理空间代码（团队有 GeoSQL-Eval、PostGISer、CodeGEEnius）。
