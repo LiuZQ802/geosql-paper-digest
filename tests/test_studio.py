@@ -175,7 +175,7 @@ class StudioTest(unittest.TestCase):
         self.assertEqual((old / "article.md").read_text(encoding="utf-8"), body)
         self.assertIn("旧标题", (old / "meta.md").read_text(encoding="utf-8"))
 
-    @patch.object(studio.writer, "generate")
+    @patch.object(studio.writer, "generate", return_value={"body": "导读"})
     def test_old_article_uses_evidence_only_for_requested_model_call(self, generate):
         old = self.project / "output" / "earlier"
         old.mkdir(parents=True)
@@ -305,7 +305,7 @@ class StudioTest(unittest.TestCase):
         self.assertIn("无效", corrupted["settings"]["catalogNotice"])
         self.assertEqual((self.home / "catalog.enc.json").read_bytes(), previous)
 
-    @patch.object(studio.writer, "generate")
+    @patch.object(studio.writer, "generate", return_value={"body": "导读"})
     @patch.object(studio.subprocess, "run")
     def test_local_pdf_text_is_used_only_when_requested(self, run, generate):
         def fake_extract(argv, **kwargs):

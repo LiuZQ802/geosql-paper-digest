@@ -52,6 +52,50 @@ def with_figure(body, name, caption):
             body[offset:].lstrip()).strip()
 
 
+def with_visuals(body, draft, additions=()):
+    """Retain local images and edited captions, aligning by section when rewriting."""
+    old = draft["body"]
+    sections = list(re.finditer(r"(?m)^##\s+\d+[.、]?\s+", body))
+    end = re.search(r"(?m)^(?:## 结语|\*\*(?:结语|本文引用信息)\*\*)", body)
+    stop = end.start() if end else len(body)
+    first = re.search(r"(?m)^(?:## |\*\*(?:研究发现|研究摘要|本文引用信息|结语)\*\*)", body)
+    overview = first.start() if first else stop
+    slots = {}
+    used = set()
+    for match in IMAGE.finditer(old):
+        name = match[2]
+        if name not in draft["assets"]:
+            continue
+        used.add(name)
+        before = old[:match.start()]
+        index = len(re.findall(r"(?m)^##\s+\d+[.、]?\s+", before))
+        offset = (0 if not before.strip() else overview if not index else
+                  sections[index].start() if index < len(sections) else stop)
+        caption = re.match(r"\s*(\*\*(?:图|表|演示)\s*\d+\*\*[^\n]*)", old[match.end():])
+        block = match[0] + ("\n\n" + caption[1] if caption else "")
+        slots.setdefault(offset, []).append(block)
+    count = len(used)
+    for name in additions:
+        if name in used or name not in draft["assets"] or name not in draft.get("credits", {}):
+            continue
+        used.add(name)
+        record = draft["credits"][name]
+        if record["label"].startswith("论文首页"):
+            slots.setdefault(0, []).append(f"![论文首页]({name})")
+            continue
+        count += 1
+        caption = record["caption"]
+        offset = overview
+        if count > 1 and sections:
+            result = re.search(r"实验|结果|性能|消融|accuracy|performance|results?|ablation", caption, re.I)
+            index = max(count, 3 if result else 2)
+            offset = sections[index].start() if index < len(sections) else stop
+        slots.setdefault(offset, []).append(f"![图{count}]({name})\n\n**图{count}** {caption}")
+    for offset in sorted(slots, reverse=True):
+        body = "\n\n".join(filter(None, [body[:offset].rstrip(), *slots[offset], body[offset:].lstrip()]))
+    return body
+
+
 def template(kind, selected):
     """Populate a working outline only from supplied fields, leaving private advice out."""
     if kind == "blank":
@@ -72,14 +116,13 @@ def template(kind, selected):
     intro = post.get("lead") or lead(p)
     parts = ["**内容导读**", intro, links(p)]
     if kind == "feature":
-        sections = [("研究问题", d.get("problem")), ("研究方法", d.get("method")),
-                    ("实验与证据", d.get("evidence")), ("研究价值", d.get("value")),
-                    ("适用范围", d.get("limitations"))]
-        for i, (heading, content) in enumerate(sections, 1):
+        sections = [("研究要解决的具体问题", d.get("problem")), ("方法如何完成任务", d.get("method")),
+                    ("实验设置与对照结果", d.get("evidence")), ("方法的适用范围", d.get("limitations")),
+                    ("研究发现与实际价值", d.get("value"))]
+        for i, (heading, content) in enumerate((s for s in sections if s[1]), 1):
             parts.extend([f"## {i} {heading}", lines(content)])
-        parts.append("**结语**")
         if post.get("closing"):
-            parts.append(post["closing"])
+            parts.extend(["## 结语", post["closing"]])
     elif d.get("evidence"):
         parts.extend(["**研究发现**", lines(d["evidence"][:1]) if isinstance(d["evidence"], list) else d["evidence"]])
     elif p.get("abstract_zh") and p["abstract_zh"] != lead(p):
@@ -90,7 +133,7 @@ def template(kind, selected):
     return {"title": post.get("title") or title(p), "summary": summary(intro), "body": "\n\n".join(parts),
             "sourceUrl": p.get("url", ""),
             "notes": f"据{p.get('date', '')}日报整理，未重新核对原文。请检查导读、数据、出处和引用格式。"
-                     "精读模板的空章节需补写，可使用 AI 起草。"}
+                     "当前为日报提纲。使用 AI 起草可按论文荐读规范生成导读、分节正文、结语和引用。"}
 
 # Raw HTML is always text. Only project images and HTTP(S) links can be embedded.
 INLINE = re.compile(r"\*\*(.+?)\*\*|\*([^*\n]+)\*|\[([^\]]+)\]\((https?://[^\s)]+)\)|(https?://[^\s<>\"'，。]+)")
@@ -156,6 +199,8 @@ def referenced(draft):
 
 def warnings(draft):
     issues = []
+    if draft.get("template") == "feature" and not re.search(r"(?m)^(?:## 结语|\*\*结语\*\*)", draft["body"]):
+        issues.append("论文荐读尚缺结语，请补充研究结果和具体价值")
     if not draft["title"].strip() or not draft["body"].strip():
         issues.append("请补充标题和正文")
     if not draft["summary"].strip() or len(draft["summary"]) > 120:

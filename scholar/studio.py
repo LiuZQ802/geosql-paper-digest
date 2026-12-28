@@ -201,7 +201,8 @@ class Workspace:
         engines = {"team": writer.available(), "personalApi": writer.personal_available(),
                    "codex": codex.available()}
         return {"papers": list(self.papers.values()), "articles": old, "drafts": drafts,
-                "settings": {**engines, "ai": any(engines.values()), "wechat": wechat.configured(),
+                "settings": {**engines, "teamModels": writer.team_models(),
+                             "ai": any(engines.values()), "wechat": wechat.configured(),
                              "catalogSource": source, "catalogNotice": notice,
                              "defaultCover": bool(os.getenv("WECHAT_THUMB_MEDIA_ID")),
                              "project": str(self.project), "home": str(self.home),
@@ -233,9 +234,13 @@ class Workspace:
             d.update({**article, "assets": list(article["assets"]), "originals": article["assets"]})
         else:
             d.update(layout.template(kind, [self.papers[uid] for uid in ids]))
-            if payload.get("picture") and kind in ("feature", "brief"):
-                name = self.add_picture(d, payload["picture"])
-                d["body"] = layout.with_figure(d["body"], name, d["credits"][name]["caption"])
+            if kind in ("feature", "brief"):
+                keys = [payload["picture"]] if payload.get("picture") else payload.get("pictureKeys", [])
+                if not isinstance(keys, list) or len(keys) > 6 or not all(isinstance(k, str) for k in keys):
+                    raise ValueError("请选择有效的论文配图")
+                names = [self.add_picture(d, key) for key in dict.fromkeys(keys)]
+                if names:
+                    d["body"] = layout.with_visuals(d["body"], d, names)
         self.write(d)
         return d
 
@@ -376,7 +381,12 @@ class Workspace:
                 return self.response(d)
 
         # Don't block other drafts while waiting for a model or a PDF engine.
-        if action == "generate" and payload.get("confirm") is True:
+        if action == "preview-proposal":
+            body = payload.get("body")
+            if not isinstance(body, str) or not body.strip() or len(body) > 100000 or "![" in body:
+                raise ValueError("请粘贴不含外部配图的正文，已有配图由工作台保留。")
+            proposal = {"body": body}
+        elif action == "generate" and payload.get("confirm") is True:
             if len(d["papers"]) > 1:
                 raise ValueError("请选择单篇论文进行 AI 起草")
             p = self.papers.get(d["papers"][0]) if d["papers"] else None
@@ -394,13 +404,12 @@ class Workspace:
             if not engine:
                 raise ValueError("请选择有效的起草方式。")
             proposal = engine(p, "brief" if d["template"] == "brief" else "feature", self.project)
-            # Preserve the single selected illustration and its edited caption across rewrites.
-            matches = list(layout.IMAGE.finditer(d["body"]))
-            if len(matches) == 1 and matches[0][2] in d.get("credits", {}):
-                name = matches[0][2]
-                existing = re.match(r"\s*\*\*图\s*\d+\*\*([^\n]*)", d["body"][matches[0].end():])
-                caption = existing[1].strip() if existing else d["credits"][name]["caption"]
-                proposal["body"] = layout.with_figure(proposal["body"], name, caption)
+        if action == "preview-proposal" or (action == "generate" and payload.get("confirm") is True):
+            additions = payload.get("includeAssets", [])
+            if not isinstance(additions, list) or not all(isinstance(n, str) for n in additions):
+                raise ValueError("配图选择无效")
+            proposal["body"] = layout.with_visuals(proposal["body"], d, additions)
+            proposal["html"] = layout.render({**d, "body": proposal["body"]}, "/img/" + d["id"] + "/")
             return proposal
         if action == "pdf":
             notice, text = self.extract(d, raw, payload.get("miner") is True)

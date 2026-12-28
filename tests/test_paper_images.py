@@ -73,6 +73,33 @@ class PictureTest(unittest.TestCase):
             self.assertIn(d["assets"][0], suggestion["body"])
             model.assert_called_once()
 
+    @patch("scholar.paper_images.download")
+    def test_multi_figure_rewrite_review_and_export(self, download):
+        download.return_value = self.png
+        self.paper["figures"].append({"url": "https://arxiv.org/html/2401.00001/results.png",
+                                      "caption": "Fig. 4: Results"})
+        self.store.catalog(self.space.papers.values(), [])
+        keys = [item["key"] for item in self.paper["pictures"] if item["kind"] == "image"]
+        for key in keys:
+            self.store.load(key)
+        d = self.space.action("create", {"template": "feature", "papers": ["a"], "pictureKeys": keys})["draft"]
+        self.assertEqual(len(d["assets"]), 2)
+        d["body"] = d["body"].replace("**图2** Results", "**图2** 已编辑的结果图")
+        d = self.space.action("save", d)["draft"]
+        body = "**内容导读**\n\n导读\n\n## 1 方法\n\n解释\n\n## 结语\n\n总结"
+        with patch("scholar.studio.writer.generate", return_value={"body": body}):
+            result = self.space.action("generate", {**d, "confirm": True})
+        self.assertEqual(result["html"].count("<img"), 2)
+        self.assertIn("已编辑的结果图", result["body"])
+        self.assertEqual(self.space.read(d["id"]), d)
+        imported = self.space.action("preview-proposal", {**d, "body": body})
+        self.assertEqual(imported["body"], result["body"])
+        saved = self.space.action("save", {**d, "body": result["body"]})["draft"]
+        with zipfile.ZipFile(io.BytesIO(self.space.action("export", saved))) as z:
+            for asset in d["assets"]:
+                self.assertEqual(z.read(asset), self.png)
+                self.assertIn(asset.encode(), z.read("preview.html"))
+
     def test_exact_doi_match_uses_local_figure(self):
         folder = self.project / 'output' / 'example'
         (folder / 'figures').mkdir(parents=True)

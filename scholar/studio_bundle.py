@@ -38,6 +38,15 @@ def _thumbnail(data):
     raise ValueError("预览图超出大小限制")
 
 
+def _extra_preview(picture, deadline):
+    if time.monotonic() >= deadline:
+        return None
+    try:
+        return _thumbnail(paper_images.download(picture["url"], pdf=False))
+    except Exception:
+        return None
+
+
 def _first_preview(paper, deadline):
     """Only sanitized catalog links are candidates. Never consult the local studio cache."""
     for picture in paper["pictures"]:
@@ -68,12 +77,24 @@ def embed_previews(papers):
     with ThreadPoolExecutor(max_workers=4) as pool:
         jobs = [(p, pool.submit(_first_preview, p, deadline)) for p in newest]
         count = 0
+        untried = []
         for paper, job in jobs:
             preview = job.result()
             if preview:
+                index = next((i for i, pic in enumerate(paper["pictures"]) if pic["key"] == preview["key"]), None)
+                if index is not None:
+                    # Only later links are untried. Give every paper a first image before extras.
+                    untried.extend(paper["pictures"][index + 1:])
                 rest = [pic for pic in paper["pictures"] if pic["key"] != preview["key"]]
                 paper["pictures"] = [preview, *rest]
                 count += 1
+        remaining = IMAGE_BUDGET - sum(len(pic.get("src", "")) for p in newest for pic in p["pictures"])
+        more = [(pic, pool.submit(_extra_preview, pic, deadline)) for pic in untried if remaining > 0]
+        for pic, job in more:
+            src = job.result()
+            if src and len(src) <= remaining:
+                pic["src"] = src
+                remaining -= len(src)
     print(f"已内嵌 {count}/{len(newest)} 篇论文的预览图。")
 
 

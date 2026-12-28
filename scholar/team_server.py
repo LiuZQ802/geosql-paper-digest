@@ -17,7 +17,7 @@ from .accounts import AccountError, Accounts, REMEMBER_SECONDS, SESSION_SECONDS
 from .team_feed import TeamFeed
 
 STATIC_FILES = {*studio.FILES, "accounts.js", "pages-layout.js", "geosql.webp", "admin.js", "team.css"}
-EDIT_ACTIONS = {"create", "read", "save", "archive", "export", "image", "add-picture", "generate"}
+EDIT_ACTIONS = {"create", "read", "save", "archive", "export", "image", "add-picture", "generate", "preview-proposal"}
 
 
 class Workspaces:
@@ -29,6 +29,7 @@ class Workspaces:
         self.spaces = {}
         self.generating = set()
         self.team = studio.writer.available()
+        self.models = studio.writer.team_models() if self.team else []
 
     def space(self, user):
         uid = user["id"]
@@ -59,7 +60,8 @@ class Workspaces:
             drafts.sort(key=lambda d: d["updated"], reverse=True)
         enabled = self.team and not viewer
         return {"papers": list(papers.values()), "articles": [], "drafts": drafts,
-                "settings": {"team": enabled, "ai": enabled, "personalApi": False, "codex": False,
+                "settings": {"team": enabled, "teamModels": self.models if enabled else [],
+                             "ai": enabled, "personalApi": False, "codex": False,
                              "wechat": False, "pdf": False, "miner": False, "defaultCover": False,
                              "themes": studio.layout.THEMES, "catalogNotice": notice, "catalogSource": "accounts"}}
 

@@ -28,9 +28,17 @@ _COMMON = """你是中文科研公众号的编辑。用户消息是一篇论文�
 "closing":"结语段落","citation":"英文引用","notes":"备选标题、关键数字出处和待核实事项，仅供编辑查看"}
 """
 _TEMPLATES = {
-    "feature": """撰写论文荐读。导读用两三段约350到450字，从需求引出困难、方法、对比和具体价值。
-正文五到六节，每节一两个要点，标题单独可读，逐节承接。结语两段约200到250字，
-第一段独立概括任务、方法和核心对照结果，第二段说明受益者及具体收益。""",
+    # Publication rules adapted from LiuZQ802/wechat-paper-digest, SKILL.md and references.
+    "feature": """按wechat-paper-digest的论文荐读规范撰写。标题用具体任务痛点！可信出处或身份：方法与具体收益。
+会议名可带年份，期刊不加年份，身份无据则省略，标题不加栏目名。摘要与分享摘要一致。
+导读用两三段约350到450字，围绕一个实际任务串起背景、需求、现有做法卡在哪一步、关键发现和机制、
+同一实验设定下与基线的直接比较、由此省掉什么或能做什么。不能把采用新工具本身当成研究目的。
+正文五到六节。各节标题点出本节具体发现或操作，避免通用标签。开头承接上文的具体问题，每节只讲一两个要点。
+讲清关键步骤、数据与评测协议、主要实验和解释机制的消融或误差分析。有项目材料时从实际功能切入，不写安装命令。
+结语两段约200到250字。第一段独立概括任务、方法、数据集含义及同口径核心对照，第二段说明谁省掉什么工作。
+用**加粗**选择性强调导读背景、核心机制、方法名、关键结果及结论。不用括号插话、报幕、空泛价值判断或无依据的最高级。
+引用只写本文英文APA，不加中文标点。来源说明、开放情况、一两个备选标题、封面建议、图表与数字出处留在notes。
+程序单独插入原图和图注，不要虚构图片、表格或图号。""",
     "brief": """撰写一篇短讯。导读一段点明问题与主要发现，接一到两节具体讲方法和证据。
 合计约300到500字，closing留空。""",
 }
@@ -57,6 +65,14 @@ def _client():
     except (SystemExit, OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError):
         pass
     raise ValueError("写作模型未配置，请检查config.yaml的llm设置及对应的环境变量。")
+
+
+def team_models():
+    """Display only configured model identifiers, never connection details."""
+    try:
+        return list(_client()[1])
+    except ValueError:
+        return []
 
 
 def available() -> bool:
@@ -89,7 +105,7 @@ def _evidence(paper, limit):
         data["fullText"] = text[:limit]
         return data, (f"论文正文仅取前{limit}字符。" if len(text) > limit else "使用了提取的论文正文。")
     digest = paper.get("digest") or {}
-    facts = {k: digest[k] for k in ("tldr", "problem", "method", "evidence", "limitations") if digest.get(k)}
+    facts = {k: digest[k] for k in ("tldr", "problem", "method", "evidence", "limitations", "value") if digest.get(k)}
     if facts:
         data["日报解读"] = facts
     if not facts and not abstract:
@@ -162,8 +178,15 @@ def _article(result, paper, template, note, evidence):
         blocks.extend(["## 结语", closing])
     if citation:
         blocks.extend(["**本文引用信息**", citation + (" " + source if source else "")])
-    if template == "feature" and (len(sections) < 5 or not closing or not citation):
-        note += "长文结构或引用尚不完整，请根据原文补充。"
+    if template == "feature":
+        if len(sections) < 5 or not closing or not citation:
+            note += "长文结构或引用尚不完整，请根据原文补充。"
+        for label, text, low, high in (("导读", guide, 350, 450), ("结语", closing, 200, 250)):
+            size = len(re.sub(r"[\s*]", "", text))
+            if text and not low <= size <= high:
+                note += f"{label}约{size}字，建议在证据充分时调整至{low}至{high}字。"
+        if re.search(r"[；;—]|[\u4e00-\u9fff] +[a-zA-Z0-9]|[a-zA-Z0-9] +[\u4e00-\u9fff]", public):
+            note += "请复核中文与英文数字间空格、分号或破折号。"
     if uncertain := _check_numbers(public, evidence):
         note += f"请特别核查{uncertain}，在本次写作材料中未找到完全相同的数值。"
     notes = (note + "\n" + field(result, "notes", False)).strip()
@@ -178,7 +201,7 @@ def _prepare(paper, template, project, limit=100000):
     evidence, note = _evidence(paper, limit)
     system = _COMMON + _TEMPLATES[template] + "\n" + _style(project)
     if "fullText" not in evidence:
-        system += "\n未提供论文全文，请缩减节数与篇幅。只保留有依据的内容，严禁为凑篇幅补写实验细节。"
+        system += "\n未提供论文全文。摘要和解读足以支撑时按上述结构撰写。证据不足时合并小节、缩短篇幅，严禁为凑篇幅补写实验细节。"
     return paper, evidence, note, system
 
 
@@ -193,7 +216,8 @@ def generate(paper: dict, template: str, project: Path) -> dict:
     except Exception:
         # 客户端异常可能包含模型地址、上游响应或论文原文，不能转发给浏览器。
         raise ValueError("写作模型调用失败，请检查服务连接或稍后重试。") from None
-    return _article(result, paper, template, note, evidence)
+    model = getattr(llm, "last_model", None) or models[0]
+    return _article(result, paper, template, f"团队 API · {model}\n{note}", evidence)
 
 
 def _personal():

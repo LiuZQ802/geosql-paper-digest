@@ -81,6 +81,15 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(fetch.call_count, 2)
 
     @patch("scholar.paper_images.download")
+    def test_additional_paper_figures_use_remaining_budget(self, fetch):
+        self.paper["figures"].append({"url": "https://arxiv.org/html/1/results.png"})
+        fetch.return_value = self.png
+        bundle.build(self.out)
+        paper, = self.load_papers()
+        self.assertEqual(sum("src" in p for p in paper["pictures"]), 2)
+        self.assertEqual(fetch.call_count, 2)
+
+    @patch("scholar.paper_images.download")
     def test_public_pdf_fallback_without_local_or_untrusted_sources(self, fetch):
         self.papers.extend([
             {"kind": "deep", "uid": "b", "figures": [{"url": "https://untrusted.example/x.png"}],

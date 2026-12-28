@@ -65,7 +65,9 @@ class LLM:
         err = None
         for m in models:
             try:
-                return self._chat_once(m, system, user, max_tokens, temperature, retries)
+                result = self._chat_once(m, system, user, max_tokens, temperature, retries)
+                self.last_model = m
+                return result
             except RuntimeError as e:
                 err = e
                 if "503" in str(e) or m in self.dead:  # 中转站该模型整体不可用：本次运行不再尝试
