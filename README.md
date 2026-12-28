@@ -4,7 +4,7 @@
 
 ## 公众号工作台
 
-打开 [GeoBrief 团队工作台](https://liuzq802.github.io/geosql-paper-digest/studio/)，使用管理员提供的独立访问密钥。支持从日报选题、查看论文图、套用精读或速览模板、合成多篇推文、手机预览和导出。需要使用本机 Codex、自己的模型 API 或直接提交微信草稿，请查看 [配置与部署指南](docs/studio.md)。
+GeoBrief 团队版使用管理员分配的账号和临时密码，通过独立 HTTPS 地址登录。原论文日报继续使用原密码。账号权限、服务器更新及个人 Codex / API 接入见 [工作台指南](docs/studio.md)。
 
 ## 工作流程
 

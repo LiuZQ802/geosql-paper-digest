@@ -1,0 +1,14 @@
+**
+!requirements.txt
+!deploy/
+!deploy/h800/
+!deploy/h800/requirements.txt
+!scholar/
+!scholar/*.py
+!config.yaml
+!studio/
+!studio/*.js
+!studio/*.svg
+!studio/*.html
+!studio/*.css
+deploy/h800/private/

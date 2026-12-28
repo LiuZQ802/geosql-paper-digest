@@ -20,7 +20,7 @@ on:
         default: ""
   push:
     branches: [main]
-    paths: ["web/**", "studio/**", "scholar/studio*.py", "scholar/paper*.py", "scholar/wechat*.py", ".github/workflows/daily.yml"]
+    paths: ["web/**", "deploy/h800/feed-public.pem", "scholar/server_seal.py", "scholar/studio*.py", "scholar/paper*.py", "scholar/wechat*.py", ".github/workflows/daily.yml"]
 
 permissions:
   contents: write
@@ -143,20 +143,17 @@ jobs:
           sha=$(gh api "repos/${{ github.repository }}/contents/$FILE?ref=inbox" --jq .sha) || exit 0
           gh api -X DELETE "repos/${{ github.repository }}/contents/$FILE" -f message="processed $FILE" -f sha="$sha" -f branch=inbox >/dev/null
 
-      # Build the team catalog only in the Pages artifact. No decrypted paper files go into Git.
-      - name: Build encrypted GeoBrief workspace
+      # The account UI runs only on H800. The feed's private key never goes to GitHub.
+      - name: Build encrypted server feed
         env:
-          STUDIO_ACCESS_KEY: ${{ secrets.STUDIO_ACCESS_KEY }}
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
         run: |
-          if [ -n "$STUDIO_ACCESS_KEY" ]; then
-            if python -m scholar.studio_bundle --out "$RUNNER_TEMP/geobrief"; then
-              cp -R "$RUNNER_TEMP/geobrief" web/studio
-            else
-              echo "::warning::GeoBrief build failed. Publishing the original digest only."
-            fi
+          test ! -e web/studio
+          if python -m scholar.server_seal publish --public-key deploy/h800/feed-public.pem --out "$RUNNER_TEMP/geobrief-v1.json"; then
+            mkdir -p web/feeds
+            cp "$RUNNER_TEMP/geobrief-v1.json" web/feeds/
           else
-            echo "Team workspace disabled. Publishing the original digest only."
+            echo "::warning::Feed build failed. The account server will keep its last verified catalog."
           fi
 
       - uses: actions/upload-pages-artifact@v3

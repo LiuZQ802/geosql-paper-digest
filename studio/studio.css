@@ -388,3 +388,47 @@ dialog::backdrop{background:#10234257}
   .entryfoot{padding:15px 24px}
   #unlock p{font-size:13px}
 }
+
+/* Server sign-in and account controls */
+#unlock.account-gate{padding-top:22px}
+#unlock.account-gate h1{margin-top:12px}
+#unlock.account-gate label{margin:14px 0 0}
+#unlock.account-gate input{margin-top:6px;font-size:15px;font-weight:400}
+#unlock.account-gate p,.account-profile{overflow-wrap:anywhere}
+#unlock .account-error,#account-edit .account-error{margin:10px 0 0;color:#a13226;font-size:13px}
+.account-gate+.entryfoot{flex-wrap:wrap;gap:4px 12px;overflow-wrap:anywhere}
+.account-gate+.entryfoot button{padding:0;min-height:24px;color:var(--blue)}
+.top .profile{gap:6px;background:var(--pale);color:var(--deep);min-height:38px}
+.top .profile span{max-width:92px;overflow:hidden;text-overflow:ellipsis}
+.account-profile{padding:0 4px 18px;border-bottom:1px solid var(--line)}
+.account-profile p{margin-bottom:4px}
+.role-tag{display:inline-block;padding:2px 8px;background:var(--pale);border-radius:6px;color:var(--deep);font-size:12px;font-weight:550}
+.account-menu{display:grid;padding-top:10px}
+.account-menu button{justify-content:flex-start;gap:12px;min-height:44px}
+.account-actions,.member-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.account-actions{border-top:1px solid var(--line);padding-top:16px}
+#account-edit p{margin:0}
+.permissions{display:grid;gap:5px;border-radius:10px;background:var(--fog);padding:14px 16px}
+.permissions p{display:grid;grid-template-columns:4em 1fr;margin:0;line-height:1.7;font-size:13px}
+.permissions b{color:var(--ink)}
+.user-toolbar{margin:20px 0 12px}
+.users section{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:14px 0;border-top:1px solid var(--line)}
+.users section:last-child{padding-bottom:0}
+.member{display:grid;gap:4px;overflow-wrap:anywhere}
+.member-actions{margin-left:auto;gap:2px}
+.member-actions button{color:var(--deep);font-size:13px}
+@media(max-width:920px){
+  .top .profile{min-height:34px;padding:0 8px}
+  .top .profile span{display:none}
+}
+@media(max-width:470px){
+  #gate:has(.account-gate){padding:14px}
+  #unlock.account-gate input,#account-edit input,#account-edit select{font-size:16px}
+  .member-actions{width:100%;justify-content:flex-start;flex-wrap:wrap;margin:0}
+  .member-actions button{min-height:38px;padding:0 8px}
+  .permissions{padding:12px}
+}
+@media(max-width:355px){
+  #bar:has(.profile) .primary .ico{display:none}
+  #bar:has(.profile) #refresh{padding:0 5px}
+}

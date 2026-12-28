@@ -9,3 +9,5 @@ githubtoken.txt
 .studio/
 .pytest_cache/
 web/studio/
+web/feeds/
+deploy/h800/private/

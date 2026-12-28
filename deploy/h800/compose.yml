@@ -1,0 +1,43 @@
+name: geobrief
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: deploy/h800/Dockerfile
+    restart: unless-stopped
+    user: "10001:10001"
+    env_file: [./private/app.env]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./private/data:/var/lib/geobrief
+    read_only: true
+    tmpfs: ["/tmp:size=96m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    cpus: 2.0
+    pids_limit: 80
+    healthcheck:
+      test: ["CMD", "python", "-c", "from socket import create_connection; create_connection(('127.0.0.1',8000),timeout=3).close()"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 10s
+    logging:
+      options: {max-size: "8m", max-file: "3"}
+  tls:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "${TEAM_PORT:-8777}:8443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./private/tls:/etc/nginx/tls:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    logging:
+      options: {max-size: "8m", max-file: "3"}

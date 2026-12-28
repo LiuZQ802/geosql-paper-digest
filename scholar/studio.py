@@ -38,11 +38,11 @@ CATALOG_URL = "https://liuzq802.github.io/geosql-paper-digest/studio/catalog.jso
 CATALOG_LIMIT = 64 * MIB
 
 
-def download_catalog():
+def download_catalog(url=CATALOG_URL):
     """Fetch public ciphertext only. No application credentials, cookies or redirects."""
     with requests.Session() as client:
         client.trust_env = False
-        with client.get(CATALOG_URL, timeout=(4, 12), allow_redirects=False, stream=True) as response:
+        with client.get(url, timeout=(4, 12), allow_redirects=False, stream=True) as response:
             if response.status_code != 200:
                 raise requests.RequestException()
             data = bytearray()
@@ -53,7 +53,7 @@ def download_catalog():
             return bytes(data)
 
 
-def team_papers(raw, password):
+def team_papers(raw, password, *, embedded=None):
     """Read a studio_publish envelope without touching the personal vault or its cached key."""
     try:
         blob = json.loads(raw)
@@ -71,6 +71,11 @@ def team_papers(raw, password):
             raise ValueError()
         for paper in papers:
             paper["figures"] = paper.pop("pictures")
+            if embedded is not None:
+                for pic in pictures[paper["uid"]] or []:
+                    if (isinstance(pic, dict) and isinstance(pic.get("src"), str)
+                            and re.fullmatch(r"[0-9a-f]{64}", pic.get("key", ""))):
+                        embedded[pic["key"]] = pic
         return papers
     except InvalidTag:
         raise ValueError("团队论文库解密失败，请检查 .env.local 中的 STUDIO_ACCESS_KEY 并重启。") from None

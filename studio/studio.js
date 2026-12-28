@@ -1,7 +1,9 @@
 import {illustrate} from './art.js';
 
 const $ = q => document.querySelector(q);
-const shared = $('meta[name=session]').content === 'pages';
+const mode = $('meta[name=session]').content;
+const shared = mode === 'pages';
+const hosted = shared || mode === 'accounts';
 const online = shared ? await import('./pages.js') : null;
 const guide = 'https://github.com/LiuZQ802/geosql-paper-digest/blob/main/docs/studio.md';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -32,6 +34,10 @@ const paths = {
   phone:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M11 18h2',
   sort:'M3 6h13M3 12h10M3 18h6M18 11v10m-3-3 3 3 3-3',
   eye:'M2 12Q12-4 22 12 12 28 2 12M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  user:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 6 0 0 1 16 0',
+  users:'M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21a7 6 0 0 1 14 0M17 4a4 4 0 0 1 0 8M18 15q4 1 4 6',
+  key:'M14 11a5.5 5.5 0 1 0-2-2L3 18v3h4v-3h3v-3zM17 7h.1',
+  exit:'M10 3H4v18h6M10 12h11m-5-5 5 5-5 5',
 };
 const ico = (name, filled=false) => `<svg aria-hidden="true" viewBox="0 0 24 24" class="ico" fill="${filled?'currentColor':'none'}"><path d="${paths[name]}"/></svg>`;
 const btn = (action,label,icon,id='',cls='',hint='') => `<button data-action="${action}" data-id="${esc(id)}" class="${cls}" ${hint?'title="'+esc(hint)+'" aria-label="'+esc(hint)+'"':''}>${icon?ico(icon):''}${label}</button>`;
@@ -40,6 +46,10 @@ const link = (url,label) => /^https?:\/\//i.test(url||'') ? `<a target="_blank" 
 const count = s => Array.from(s||'').length;
 const unique = xs => [...new Set(xs.filter(Boolean))];
 const popup = $('#popup');
+const accounts=mode==='accounts' ? (await import('./accounts.js')).createAccounts({
+  $, api, esc, btn, ico, opt, modal, toast, open:openAccount
+}) : null;
+const reader=()=>accounts?.user?.role==='viewer';
 const templates = {
   feature:['论文精读','导读、方法与实验解读','深'],
   brief:['单篇速览','摘要与关键发现','简'],
@@ -48,15 +58,15 @@ const templates = {
   library:['文库稿件','从公众号文库导入','']
 };
 const views = {feed:['论文发现','compass'],saved:['选题夹','bookmark'],drafts:['草稿箱','file'],archive:['公众号文库','library']};
-if(shared){
+if(hosted){
   delete views.archive;
   templates.blank[1]='从空白稿件开始写作';
   $('#refresh').title='重新获取团队论文目录';
 }
 let db, papers, dates, view='feed', filter, limit=20, latest, picked, creating, timer, filteredPapers=[];
 let draft, snapshot, saveTimer, saving, dirty=false, returnY=0;
-const saved = new Set(shared?[]:JSON.parse(localStorage.getItem('geoBrief:topics') || '[]'));
-let preferences=shared ? null : JSON.parse(localStorage.getItem('geoBrief:defaults') || 'null');
+const saved = new Set(hosted?[]:JSON.parse(localStorage.getItem('geoBrief:topics') || '[]'));
+let preferences=hosted ? null : JSON.parse(localStorage.getItem('geoBrief:defaults') || 'null');
 const imageRequests = new Map();
 const loadedImages = new Map();
 let preferredImage;
@@ -116,9 +126,9 @@ async function showPictures(container, paper, editing=false){
   container.innerHTML=found.map(pic=>`<figure>
     <button class="enlarge" data-action="enlarge" data-id="${pic.key}" title="查看大图"><img src="${esc(pic.src)}" alt="${esc(pic.caption||pic.label)}"></button>
     <figcaption><div class="row"><b>${esc(pic.label)}</b><div class="spacer"></div>
-      ${btn(editing?'add-picture':'with-picture',editing?'插入正文':'用这张图写推文',editing?'plus':'pen',pic.key,'write')}</div>
+      ${reader()?'':btn(editing?'add-picture':'with-picture',editing?'插入正文':'用这张图写推文',editing?'plus':'pen',pic.key,'write')}</div>
       ${pic.note?'<p>'+esc(pic.note)+'</p>':''}${pic.caption?'<small>'+esc(pic.caption)+'</small>':''}
-    </figcaption></figure>`).join('')||'<small>暂时无法获取原图，可在编辑器中上传图片。</small>';
+    </figcaption></figure>`).join('')||(reader()?'<small>暂时无法获取原图。</small>':'<small>暂时无法获取原图，可在编辑器中上传图片。</small>');
 }
 
 function enlarge(key){
@@ -135,11 +145,16 @@ function enlarge(key){
 
 async function api(action, data={}, file) {
   if(shared)return online.api(action,data,file);
-  const headers={'X-Studio':$('meta[name=session]').content};
+  if(accounts?.leaving)throw new Error('登录状态已变更，请重新登录。');
+  const headers={'X-Studio':mode};
   if(file) Object.assign(headers, {'X-Draft':data.id,'X-Revision':data.rev,'X-Miner':data.miner?'yes':'no'});
   else headers['Content-Type']='application/json';
   const r=await fetch('/api/'+action,{method:'POST',headers,body:file || JSON.stringify(data)});
-  if(!r.ok) throw new Error((await r.json()).error);
+  if(!r.ok){
+    if(accounts&&r.status===401&&!['login','session'].includes(action))accounts.leave();
+    const detail=await r.json().catch(()=>null);
+    throw new Error(detail?.error||(r.status===403?'当前账号没有此操作权限。':'请求失败，请稍后重试。'));
+  }
   return action==='export' ? r.blob() : r.json();
 }
 
@@ -169,6 +184,10 @@ async function refresh(reset=false,force=false){
     imageRequests.clear();loadedImages.clear();
   }
   db=await api('list',{refresh:force});
+  if(accounts){
+    db.articles=[];
+    if(reader())db.drafts=[];
+  }
   papers=new Map(db.papers.map(p=>[p.uid,p]));
   dates=unique(db.papers.map(p=>p.date));
   latest=dates[0]||'';
@@ -206,7 +225,8 @@ function render(){
     const num=t?raw.filter(p=>p.trackName===t).length:raw.length;
     return btn('track',`<i class="dot d${i}"></i><span>${esc(short(t)||'全部方向')}</span><small>${num}</small>`,'',t,t===filter.track?'chosen':'',t||'全部方向')
   }).join('')}</div>`:''}
-  <footer>${btn('settings','工作台设置','gear')}${shared?btn('lock','锁定工作台','archive'):''}<div class="sync"><i></i>${shared?'团队工作台':db.settings.catalogSource==='pages'?'本机 · 团队论文库':'本地工作台'}</div></footer>`;
+  <footer>${accounts?.user?.role==='admin'?btn('users','用户管理','users'):''}
+  ${btn('settings','工作台设置','gear')}${shared?btn('lock','锁定工作台','archive'):''}<div class="sync"><i></i>${hosted?'团队工作台':db.settings.catalogSource==='pages'?'本机 · 团队论文库':'本地工作台'}</div></footer>`;
   const items=raw.filter(p=>(!filter.track||p.trackName===filter.track) && (!filter.code||p.code_url) && (!filter.source||p.sources?.includes(filter.source)) );
   const shown=items.filter(p=>!filter.kind||filter.kind===p.kind);
   if(filter.order==='read')shown.sort((a,b)=>b.date.localeCompare(a.date)||Number(b.kind==='deep')-Number(a.kind==='deep')||b.score-a.score);
@@ -222,7 +242,7 @@ function render(){
     <label>${ico('calendar')}${date?dlabel(date):'全部日期'}${ico('down')}
     <select aria-label="按日期筛选" id="day">${opt('','全部日期',!date)}${dates.map(d=>opt(d,dlabel(d),date===d)).join('')}</select></label>
     ${i>0?btn('day','','right',dates[i-1],'square','下一期'):''}</div>`:view==='drafts'?btn('archived',filter.archived?'返回草稿':'已归档','archive'):''}
-    ${view==='saved'&&shown.length?btn('combine','生成合辑','tiles','','primary'):''}`;
+    ${!reader()&&view==='saved'&&shown.length?btn('combine','生成合辑','tiles','','primary'):''}`;
   $('#filters').hidden=!discover;
   $('#filters').innerHTML=discover?`<div class="tabs">${[['','全部'],['deep','精读'],['skim','速览'],['upload','手动添加']].map(([k,l])=>{
     const n=k?items.filter(p=>p.kind===k).length:items.length;
@@ -258,7 +278,7 @@ function paperRow(p,i){
       <h2><button data-action="details" data-id="${id}">${esc(paperTitle(p))}</button></h2>
       <p>${esc(paperText(p))}</p>
       <div class="bottom"><span class="tag">${esc(p.direction||p.trackName)}</span>${p.code_url?link(p.code_url,ico('code')+'代码'):''}
-        <div class="spacer"></div>${drafted?btn('edit','继续编辑','pen',drafted.id,'write'):btn('write','写推文','pen',p.uid,'write')}</div>
+        <div class="spacer"></div>${reader()?'':drafted?btn('edit','继续编辑','pen',drafted.id,'write'):btn('write','写推文','pen',p.uid,'write')}</div>
     </div></article>`;
 }
 function postRow(p){
@@ -275,7 +295,15 @@ function templateRow(k, action='template'){
   return btn(action,`${mini(k)}<span><b>${templates[k][0]}</b><small>${templates[k][1]}</small></span>${ico('right')}`,'',k,'template');
 }
 function quick(){
-  const recent=currentDrafts(), drafts=shared||recent.length>0;
+  if(reader()){
+    $('#quick').innerHTML=`<section class="panel team-info"><h2>${ico('bookmark')}我的选题夹</h2>
+      <p>点击论文右上角的书签收藏论文，重载页面或退出登录后收藏会清空。</p>
+      ${btn('nav','查看已收藏论文'+ico('right'),'','saved')}</section>
+      <section class="panel team-info"><h3>读者权限</h3><p>可以查看论文、原图与解读。需要写推文时请联系管理员开通编辑权限。</p>
+      ${btn('account','我的账号','user')}</section>`;
+    return;
+  }
+  const recent=currentDrafts(), drafts=hosted||recent.length>0;
   $('#quick').innerHTML=`<section class="panel tpanel"><h2>${ico('tiles')}推文模板</h2>
     ${['feature','brief','roundup'].map(k=>templateRow(k)).join('')}</section>
     <section class="panel recent"><h2>${ico('clock')}${drafts?'最近草稿':'最近推文'}${btn('nav','全部'+ico('right'),'',drafts?'drafts':'archive')}</h2>
@@ -294,11 +322,20 @@ function details(id){
   <div class="paper-pictures" id="detail-pictures"></div>
   ${[['研究问题',d.problem],['方法',d.method],['实验证据',d.evidence],['研究价值',d.value],['局限',d.limitations],['论文摘要',p.abstract_zh||p.abstract]].map(([name,value])=>value?'<h3>'+name+'</h3>'+paragraphs(value):'').join('')}
   ${p.figures?.length?'<h3>原文配图</h3>'+p.figures.map((f,i)=>'<p>'+link(f.url,esc(f.caption||'查看原图 '+(i+1)))+'</p>').join(''):''}</div>`,
-   btn('mark',marked(p)?'移出选题夹':'加入选题夹','bookmark',id,'border')+btn('write','写推文','pen',id,'primary'),'wide');
+   btn('mark',marked(p)?'移出选题夹':'加入选题夹','bookmark',id,'border')+(reader()?'':btn('write','写推文','pen',id,'primary')),'wide');
   showPictures($('#detail-pictures'),p);
 }
 function settings(){
   const s=db.settings;
+  if(accounts)return modal('团队工作台',`<div class="detail settings">
+    <h3>论文库 · ${dates.length} 期 · ${papers.size} 篇</h3>
+    <p>可按日期、研究方向和关键词检索论文。选题夹和署名偏好在重载页面或退出登录时清空。</p>
+    ${reader()?'<p>当前为读者账号。需要编辑推文时请联系管理员。</p>':`
+      <h3>个人草稿与配图</h3><p>草稿与配图按账号保存在团队服务器。发送到公众号时，请复制正文并手动上传配图。</p>
+      <h3>团队 Qwen · ${s.team?'可用':'待配置'}</h3>
+      <p>在单篇推文的「AI 起草」中，可复制写作任务，交给个人 Codex 或 API，再粘贴返回的 JSON。需要直连个人模型、导入 PDF 或提交微信草稿时，请使用本机版。</p>
+      <div class="sources">${link(guide,'本机版指南')}${link('https://mp.weixin.qq.com/','微信公众号')}</div>`}
+    </div>`,btn('account','我的账号','user','','border')+btn('dismiss','完成','check','','primary'));
   if(shared)return modal('团队工作台',`<div class="detail settings">
     <h3>论文库 · ${dates.length} 期 · ${papers.size} 篇</h3>
     <p>论文发现与关键词检索共用每日采集结果。新一期精读使用团队 Qwen4-35B 准备推文，选择单篇模板即可使用。没有专用初稿的论文会按已有摘要和解读排版。</p>
@@ -432,10 +469,10 @@ function openEditor(data){
   $('#editor').hidden=false;
   const src=draft.papers.map(id=>papers.get(id)).filter(Boolean);
   $('#editor').innerHTML=`<header id="editbar">
-    ${btn('back','返回','left','','border')}<strong>${templates[draft.template][0]}</strong><small id="status">已保存到本机</small>
+    ${btn('back','返回','left','','border')}<strong>${templates[draft.template][0]}</strong><small id="status">${accounts?'已保存到个人草稿箱':'已保存到本机'}</small>
     <div class="spacer"></div>
     ${btn('export','导出稿件','download','','border')}${btn('copybody','复制正文','copy','','border')}
-    <button class="primary" data-action="${shared?'transfer':'submit'}" id="send">${ico('send')}${shared?'转到公众号':'提交微信草稿'}</button>
+    <button class="primary" data-action="${hosted?'transfer':'submit'}" id="send">${ico('send')}${hosted?'转到公众号':'提交微信草稿'}</button>
   </header>
   <div id="desk">
     <section class="composer panel">
@@ -443,7 +480,7 @@ function openEditor(data){
       <div class="summary"><textarea id="summary" data-field="summary" rows="3" aria-label="分享摘要" placeholder="分享摘要，将出现在微信分享卡片上"></textarea>
       <div>${btn('copy','','copy','summary','square','复制摘要')}<small id="len"></small></div></div>
       <div class="tools">
-        ${btn('bold','<b>B</b>','','','','加粗所选文本')}${btn('heading','H2','','','','插入章节标题')}${btn('media','素材','pic')}${shared?'':btn('pdf','导入 PDF','upload')}
+        ${btn('bold','<b>B</b>','','','','加粗所选文本')}${btn('heading','H2','','','','插入章节标题')}${btn('media','素材','pic')}${hosted?'':btn('pdf','导入 PDF','upload')}
         <div class="spacer"></div>${draft.papers.length<=1?btn('ai','AI 起草','spark','','write'):''}
       </div>
       <textarea id="body" data-field="body" spellcheck="false" aria-label="推文正文" placeholder="在这里写正文，使用 **文字** 加粗，## 1 标题 添加章节。"></textarea>
@@ -480,8 +517,8 @@ function metadata(){
     <label>分享封面<select id="thumb">${opt('',db.settings.defaultCover?'使用默认封面':'未指定',!draft.cover)}${draft.assets.map(n=>opt(n,n,n===draft.cover)).join('')}</select></label>
     <img alt="封面预览" id="thumbPreview" hidden>
     ${btn('image','上传封面','upload','cover','border')}
-    <label>编辑备注（只在本地及 meta.md 可见）<textarea id="memo" rows="5">${esc(draft.notes)}</textarea></label>
-    <label class="row"><input type="checkbox" id="remember" ${preferences?'checked':''}>新稿沿用此署名和主题色（${shared?'本次解锁':'当前浏览器'}）</label></div>`,
+    <label>编辑备注（只在${accounts?'个人草稿':'本地'}及 meta.md 可见）<textarea id="memo" rows="5">${esc(draft.notes)}</textarea></label>
+    <label class="row"><input type="checkbox" id="remember" ${preferences?'checked':''}>新稿沿用此署名和主题色（${accounts?'重载页面前':shared?'本次解锁':'当前浏览器'}）</label></div>`,
     btn('dismiss','取消')+btn('applymeta','保存设置','check','','primary'));
   showThumb();
 }
@@ -496,7 +533,7 @@ function media(){
   modal('稿件素材',`<p>在正文中放好光标后，点击图片插入。封面可在发布设置中指定。</p><div class="gallery">
    ${draft.assets.map(name=>`<button data-action="insert" data-id="${esc(name)}"><img loading="lazy" src="${esc(assetSrc(name))}" alt="${esc(name)}"><small>${esc(name)}</small></button>`).join('')||'<p>尚未添加本地图片</p>'}</div>
    ${sources.map((p,i)=>`<details class="source-pics" ${sources.length===1?'open':''}><summary>${esc(paperTitle(p))}</summary><div class="paper-pictures" id="source-${i}"></div></details>`).join('')}`,
-    (shared?'':btn('pdf','从 PDF 提取','file','','border'))+btn('image','上传图片','upload','','primary'),'wide');
+    (hosted?'':btn('pdf','从 PDF 提取','file','','border'))+btn('image','上传图片','upload','','primary'),'wide');
   sources.forEach((p,i)=>{
     const container=$('#source-'+i);
     const reveal=()=>{if(container.parentNode.open&&!container.childNodes.length)showPictures(container,p,true)};
@@ -519,10 +556,14 @@ async function upload(file,pdf=false){
 function confirmAI(){
   const s=db.settings;
   const p=papers.get(draft.papers[0]);
-  if(shared){
+  if(hosted){
     if(!p)return toast('请从论文发现中选择一篇论文后再起草。',true);
-    return modal('AI 起草',`<div class="detail settings"><h3>团队 Qwen4-35B</h3>
-      <p>${p.digest?.post?'已在创建时套用团队初稿，包含标题、导读和论文解读。':'这篇论文尚无专用推文初稿，模板已填入可用的摘要或精读。'}在线版复用每日生成的内容，不会额外调用模型。</p>
+    const model=shared?`<h3>团队 Qwen4-35B</h3>
+      <p>${p.digest?.post?'已在创建时套用团队初稿，包含标题、导读和论文解读。':'这篇论文尚无专用推文初稿，模板已填入可用的摘要或精读。'}在线版复用每日生成的内容，不会额外调用模型。</p>`
+      :`<h3>团队 Qwen</h3>${s.team?
+        '<p>确认后，团队模型会根据这篇论文的摘要和已有解读起草。可预览结果，再决定是否替换原稿。</p>'+btn('generate','确认用 Qwen 起草','spark','','primary')
+        :'<p>团队模型暂不可用。可复制任务交给自己的模型。</p>'}`;
+    return modal('AI 起草',`<div class="detail settings">${model}
       <h3>使用个人 Codex 或 API</h3>
       <p>复制这篇论文的写作任务，交给自己的 Codex 或对话模型。粘贴返回的 JSON 即可预览。请先确认论文材料可发送。</p>
       <div class="sources">${btn('prompt','复制写作任务','copy','','write')}${link(guide,'本机直连模型')}</div>
@@ -541,7 +582,7 @@ function confirmAI(){
 }
 let suggestion;
 async function generate(){
-  suggestion=await busy('模型正在起草…',()=>api('generate',{id:draft.id,rev:draft.rev,engine:$('#engine').value,confirm:true}));
+  suggestion=await busy('模型正在起草…',()=>api('generate',{id:draft.id,rev:draft.rev,engine:accounts?'team':$('#engine').value,confirm:true}));
   reviewProposal();
 }
 function taskText(){
@@ -595,8 +636,18 @@ function checks(submit=false){
     (submit&&!missing.length?btn('send','确认提交','send','','primary'):btn('dismiss','返回编辑','','','primary')));
 }
 async function act(action,id){
+  if(accounts?.leaving)return;
+  if(accounts&&(!accounts.user||accounts.user.mustChange)&&action!=='logout')return;
+  if(reader()&&(!['account','password','logout','settings','dismiss','nav','refresh','clear','filter','applyfilter','resetfilter',
+    'day','kind','track','more','details','enlarge','closezoom','mark'].includes(action)
+    ||(action==='nav'&&!['feed','saved'].includes(id))))return toast('读者账号只能阅读、搜索和收藏论文。',true);
   if(draft && !['dismiss','copy','bold','heading','theme'].includes(action))await save();
   switch(action){
+    case 'account':return accounts?.profile();
+    case 'password':return accounts?.changePassword();
+    case 'logout':return accounts?.logout();
+    case 'users':case 'create-user':case 'member-role':case 'member-active':case 'member-password':
+      return accounts?.manage(action,id);
     case 'dismiss':popup.close();return;
     case 'nav':return navigate(id);
     case 'refresh': {
@@ -623,7 +674,7 @@ async function act(action,id){
     }
     case 'mark':
       if(saved.has(id))saved.delete(id);else saved.add(id);
-      if(!shared)localStorage.setItem('geoBrief:topics',JSON.stringify([...saved]));
+      if(!hosted)localStorage.setItem('geoBrief:topics',JSON.stringify([...saved]));
       if(popup.open)popup.close();
       toast(saved.has(id)?'已加入选题夹':'已移出选题夹');render();return;
     case 'new':return pickTemplate();
@@ -671,7 +722,7 @@ async function act(action,id){
     case 'applymeta':
       for(const [key,field] of Object.entries({author:'by',sourceUrl:'url',cover:'thumb',notes:'memo'}))$('#'+key).value=$('#'+field).value;
       preferences=$('#remember').checked?{author:$('#author').value,color:$('#color').value}:null;
-      if(!shared)localStorage.setItem('geoBrief:defaults',JSON.stringify(preferences));
+      if(!hosted)localStorage.setItem('geoBrief:defaults',JSON.stringify(preferences));
       popup.close();changed();return save();
     case 'media':return media();
     case 'image':$('#file').dataset.role=id;$('#file').click();return;
@@ -744,11 +795,11 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!draft&&!popup.open){e.preventDefault();$('#q').focus()}
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&draft){e.preventDefault();save().then(()=>toast('已保存到本机')).catch(fail)}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&draft){e.preventDefault();save().then(()=>toast(accounts?'已保存到个人草稿箱':'已保存到本机')).catch(fail)}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'&&e.target.id==='body'){e.preventDefault();act('bold')}
 });
 popup.addEventListener('cancel',e=>{if(!$('#busy').hidden)e.preventDefault()});
-window.addEventListener('beforeunload',e=>{if(dirty||saving){e.preventDefault();e.returnValue=true}});
+window.addEventListener('beforeunload',e=>{if(!accounts?.leaving&&(dirty||saving)){e.preventDefault();e.returnValue=true}});
 window.addEventListener('resize',()=>{if(draft)updateCounts()});
 document.querySelectorAll('[data-icon]').forEach(el=>{el.outerHTML=ico(el.dataset.icon)});
 
@@ -782,7 +833,19 @@ function reveal(){
   $('#gate').hidden=true;
   $('#bar').hidden=$('#workspace').hidden=false;
 }
-if(shared){
+async function openAccount(user){
+  if(reader()){
+    delete views.drafts;
+    $('#bar [data-action=new]')?.remove();
+  }
+  await refresh(true);
+  $('.top').insertAdjacentHTML('beforeend',btn('account','<span>'+esc(user.username)+'</span>','user','','profile','我的账号 · '+user.username));
+  reveal();
+}
+if(accounts){
+  terrain();
+  await busy('正在打开团队工作台…',()=>accounts.start());
+}else if(shared){
   terrain();$('#gate').hidden=false;
   $('#unlock').onsubmit=async e=>{
     e.preventDefault();

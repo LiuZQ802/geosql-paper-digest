@@ -1,45 +1,40 @@
 # GeoBrief 公众号工作台
 
-## 给团队成员
+## 团队版
 
-1. 打开 [团队工作台](https://liuzq802.github.io/geosql-paper-digest/studio/)，输入管理员单独发给你的访问密钥。原来的[论文日报](https://liuzq802.github.io/geosql-paper-digest/)继续使用原密码。两个入口的凭据不同。
-2. 在「论文发现」里选择论文，点击「写推文」。团队每日采集通过模型 API 评分和解读。默认的 Qwen4-35B-A3B 在同一次精读请求中准备推文标题、导读和结语，模板会自动组合方法、证据、局限和出处。历史稿、速览及模型未返回合格文案时，使用已有资料填充模板。在线搜索在解锁后的目录中筛选，不会实时发起模型请求。
-3. 小组成员可从「AI 起草」复制写作任务交给个人 Codex，预览并采纳返回的 JSON。若要直接调用模型，按下节配置本机版。只有复制后主动发给个人模型的内容才会交给它处理。
-4. 在「转到公众号」中复制排版好的正文，按图片标记上传原图。导出 ZIP 可取出配图和稿件。在线版优先将最近 30 篇中的可用论文图嵌入加密目录。旧论文按需从公开来源载图，图片站点可能看到访问请求。遇到跨域限制时可手动上传有权使用的图片。
+向管理员取得 HTTPS 地址、用户名和临时密码。使用自签证书时，先通过可信渠道核对管理员提供的证书指纹。首次登录和管理员重置密码后，须修改密码并重新登录。可在「我的账号」中修改密码和退出登录。
 
-网页版加密保存草稿和图片到当前浏览器的 IndexedDB。请在个人设备使用，团队密钥持有人可在同一浏览器资料中解锁草稿。换电脑、清理站点数据或更换密钥前请导出 ZIP 并妥善保管，导出包是明文。切换设备不会同步草稿。署名偏好和选题夹只保留到刷新或锁定。
+| 角色 | 可用功能 |
+| --- | --- |
+| 读者 | 搜索、阅读、放大论文配图，临时收藏选题 |
+| 编辑 | 读者的全部功能，另可套用模板、使用已配置的团队模型、保存和导出个人草稿 |
+| 管理员 | 编辑的全部功能，另可创建用户、修改角色、停用或启用账号和重置密码 |
 
-## 团队成员的本机版
+管理员点击左侧「用户管理」。用户名为 3 至 32 个英文字母、数字、点、下划线或短横线，密码为 12 至 128 个可打印字符。请单独发送临时密码。角色变更、停用或密码变更会撤销登录会话。管理员不能对自己执行停用或降级。登录失败次数过多会暂时限制登录。
 
-使用 Python 3.11 或 3.12。下载[源码 ZIP](https://github.com/LiuZQ802/geosql-paper-digest/archive/refs/heads/main.zip) 后解压，或执行下面的命令。
+草稿和上传图片随账号保存在服务器，应用内只能查看自己的稿件。编辑完成后可导出 ZIP，或在「转到公众号」中复制排版后的正文，再手动补图。读者可收藏论文，刷新整个页面或登出会清空临时选题。请在共享设备使用完毕后退出登录。
 
-```powershell
-git clone https://github.com/LiuZQ802/geosql-paper-digest.git
-cd geosql-paper-digest
-python -m pip install -r requirements.txt
-```
+## 模型与账号
 
-在项目根目录新建 `.env.local`。填写第一行即可加载团队论文库，省略 `SITE_PASSWORD`。如要使用个人 API，再填写后三行。请替换全部示例值，不加引号。
+团队版以每日采集的论文为选题库。标题、导读和结语优先使用精读阶段的 Qwen4-35B 文案。需要重新写稿时，服务器配置了 Qwen 后可以确认发送并预览生成结果。个人模型可用「复制写作任务」交给本人的 Codex 或 API，再将 JSON 粘回编辑器。直接调用个人模型和微信接口可用本机版。
+
+原先的 GitHub Pages 共享密钥入口已停用，旧浏览器中的草稿不会自动上传。已下载的旧密文或导出文件仍由各自持有人保管。[原论文日报](https://liuzq802.github.io/geosql-paper-digest/) 独立运行。
+
+## 团队版部署
+
+使用 [H800 部署说明](h800.md)。GitHub Actions 用服务器公钥加密供后台同步的论文库。只有 H800 保存解密私钥。服务器代码更新和 GitHub 日报数据发布分别进行。
+
+## 本机模型选项
+
+使用本机 Codex 时，安装近期版本的 [Codex CLI](https://developers.openai.com/codex/cli/)，执行 `codex login` 登录。程序通过 [codex exec](https://developers.openai.com/codex/noninteractive/) 在临时目录只读起草。
+
+使用个人 API 时，将下面三项写入本机项目根目录的 `.env.local` 并重启。接口需兼容 OpenAI Chat Completions 和 JSON 对象输出。模型请求发送到基础地址后的 `/chat/completions`。
 
 ```dotenv
-STUDIO_ACCESS_KEY=管理员提供的团队访问密钥
 WECHAT_BASE_URL=https://你的模型服务域名/v1
 WECHAT_API_KEY=你的个人API密钥
 WECHAT_MODEL=该接口支持的模型ID
 ```
-
-- 使用 Codex 时，安装近期版本的 [Codex CLI](https://developers.openai.com/codex/cli/)，在本机执行 `codex login` 完成登录。程序通过 [codex exec](https://developers.openai.com/codex/noninteractive/) 在临时目录只读起草。无需填写个人 API 配置。
-- 个人 API 需兼容 OpenAI Chat Completions 和 JSON 对象输出。程序会在基础地址后追加 `/chat/completions`。本机服务也可用 `http://localhost:端口/v1`。
-- 双击 `start_studio.cmd` 或执行 `python -X utf8 -m scholar.studio --open`。选择论文、进入单篇模板，点「AI 起草」选择已配置的模型。只有团队管理员配置了团队模型凭据的本机才能实时调用团队模型。个人 Codex 或 API 按个人账户计费。
-- 本机自动下载团队密文并在本地解密。刷新按钮可重新获取，离线时可继续读已验证的缓存。本机版的草稿和素材位于项目下的 `.studio/`，以本机文件形式保存，请保护电脑账户。
-
-## 管理员部署和更新
-
-保留 GitHub Pages 的 GitHub Actions 发布方式和现有日报配置。在仓库 **Settings → Secrets and variables → Actions** 中新增独立的 `STUDIO_ACCESS_KEY`。建议用密码管理器生成至少 32 个随机字节，不能等于 `SITE_PASSWORD`。保留日报原有的 `QWEN_BASE_URL`、`QWEN_API_KEY` 等密钥。不要在公开代码、GitHub Issues、推文或链接中填写任何真实凭据。
-
-合并到 main 的日报数据或工作台源码改动会触发 [daily-digest](../.github/workflows/daily.yml)。推送触发的部署跳过模型采集，`python -m scholar.studio_bundle` 在临时环境读取日报，筛掉个人上传、私人点评和旧稿后生成独立加密目录，将原网页和 `/studio/` 一起部署。未设置团队密钥时仅发布原日报。
-
-GitHub Pages 的网页代码和加密文件可以公开下载。密钥在浏览器本地解密，不提供逐人账号或撤销历史副本的能力。更换团队密钥前先通知成员导出旧稿。更新 Secret 后重新运行最近一次成功的 **push** 部署，再私下分发新密钥。不要将管理员的 API Key、日报密码、微信密钥或 GitHub 令牌发给成员。
 
 ## 已有日报环境的启动方式
 
