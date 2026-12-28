@@ -22,20 +22,22 @@
   flex-direction:column;
   justify-content:space-between;
   padding:clamp(28px,3vw,58px);
-  background:#edf3fa url("./alpine.webp") center 35% / cover no-repeat;
+  background:linear-gradient(#03173385,transparent 28%,transparent 76%,#02183399),
+    #062241 url("./delta.webp") center 42% / cover no-repeat;
 }
 .atlas-logo,.atlas-caption {display:flex;align-items:center}
 .atlas-logo {
-  color:#102856;
+  color:white;
+  text-shadow:0 1px 5px #001939;
   font:700 28px/1 "Segoe UI",sans-serif;
   letter-spacing:-1.15px;
   isolation:isolate;
 }
-.atlas-logo img {width:36px;margin-right:10px}
+.atlas-logo img {width:36px;margin-right:10px;filter:brightness(0) invert(1)}
 .atlas-logo span {
   margin-left:18px;
   padding-left:17px;
-  border-left:1px solid #23416d57;
+  border-left:1px solid #ffffff70;
   font:600 15px/1.25 "PingFang SC","Microsoft YaHei",sans-serif;
   letter-spacing:.06em;
 }
@@ -94,6 +96,9 @@
 }
 .team-login #unlock .access-input button:hover {color:var(--blue)}
 .team-login #unlock button {margin:0}
+.login-options {display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:18px}
+.team-login #unlock .login-options label {display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;min-height:26px;color:#425573}
+.team-login #unlock .login-options input {appearance:auto;width:16px;height:16px;accent-color:#285de1;padding:0;margin:0;cursor:pointer}
 .team-login #unlock button[type=submit] {
   margin-top:30px;
   font-weight:600;
@@ -128,18 +133,40 @@
   .atlas-logo span {display:none}
 }
 @media(max-width:820px){
-  .team-login #entry {display:block;padding:12px}
+  .team-login #entry {
+    position:relative;isolation:isolate;display:flex;flex-direction:column;
+    padding:max(94px,16svh) 18px max(28px,7svh);
+  }
   .team-login #terrain {
-    border-radius:17px;
-    height:clamp(170px,32svh,300px);
-    background-position:center 6%;
-    padding:22px;
+    position:absolute;inset:0;z-index:-1;
+    border-radius:0;height:auto;width:100%;
+    background-position:58% center;
+    padding:max(30px,env(safe-area-inset-top)) 26px;
   }
   .atlas-caption {display:none}
   .atlas-logo {font-size:23px}
   .atlas-logo img {width:29px;margin-right:7px}
   .atlas-logo span {font-size:13px;margin-left:12px;padding-left:12px}
-  .login-pane {width:min(400px,90%);padding:clamp(24px,4svh,42px) 0}
+  .login-pane {
+    width:min(414px,100%);padding:clamp(24px,4svh,38px) clamp(18px,6vw,36px);
+    background:linear-gradient(142deg,#09263f9e,#041d3282);
+    border:1px solid #ffffff47;border-radius:24px;
+    box-shadow:0 16px 50px #00132947,inset 0 1px #ffffff17;
+    -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);
+    text-shadow:0 1px 4px #001c31ab;
+  }
+  .team-login #unlock :is(h1,label,.login-options label,.reset-help) {color:white}
+  .team-login #unlock :is(label,.login-options label) {font-weight:500}
+  .team-login #unlock h1+p,.team-login .entryfoot,.team-login .entryfoot span {color:#e1f1fb}
+  .team-login .entryfoot {border-color:#ffffff38}
+  .team-login #unlock .access-input input {background:#00182e70;border-color:#e6f6ff61;color:white;caret-color:white}
+  .team-login #unlock .access-input input::placeholder {color:#d1e1eb}
+  .team-login #unlock .access-input input:focus {border-color:#94e9ff;box-shadow:0 0 0 3px #82deff24}
+  .team-login #unlock .access-input :is(.ico,button) {color:#e2f3ff}
+  .team-login #unlock button[type=submit] {background:#e8faff;color:#08344a;box-shadow:0 4px 16px #06183230}
+  .team-login #unlock button[type=submit]:hover {background:white}
+  .team-login #unlock .login-options input {accent-color:#96f1f5}
+  .team-login #unlock .account-error {background:#5a0d1fd9;color:white}
   .team-login #unlock h1 {font-size:28px;margin:0 0 6px}
   .team-login #unlock h1+p {margin-bottom:22px;font-size:14px}
   .team-login #unlock .access-input input {font-size:16px;height:48px}
@@ -148,9 +175,13 @@
   .team-login .entryfoot {padding-top:16px;margin-top:22px}
 }
 @media(max-height:720px) and (max-width:820px){
-  .team-login #terrain {height:150px}
-  .login-pane {padding:20px 0}
+  .team-login #entry {padding:78px 14px 20px}
+  .team-login #terrain {padding:24px}
+  .login-pane {padding-block:20px}
   .team-login #unlock h1+p {margin-bottom:12px}
+  .team-login #unlock button[type=submit] {margin-top:14px}
+  .team-login .entryfoot {margin-top:14px;padding-top:10px}
+  .login-options {margin-top:10px}
 }
 
 body:has(#admin:not([hidden])) :is(#bar,#workspace,#editor) {display:none}

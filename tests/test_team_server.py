@@ -134,7 +134,7 @@ class TeamServerTest(unittest.TestCase):
         self.assertNotIn(b"initial-user", get("/", **{"Sec-Fetch-Site": "cross-site"}).data)
         script = get("/accounts.js")
         self.assertEqual(get("/accounts.js", **{"If-None-Match": script.headers["ETag"]}).status_code, 304)
-        self.assertIn("max-age=", get("/alpine.webp").headers["Cache-Control"])
+        self.assertIn("max-age=", get("/delta.webp").headers["Cache-Control"])
 
     def test_origin_and_custom_header_required_even_on_login(self):
         login = {"username": "admin", "password": INITIAL}
@@ -149,6 +149,23 @@ class TeamServerTest(unittest.TestCase):
         res = self.post(self.admin, "logout", headers={**HEADERS, "Origin": "https://other.invalid"})
         self.assertEqual(res.status_code, 403)
         self.assertEqual(self.ok(self.admin, "session")["user"]["username"], "admin")
+
+    def test_extended_session_requires_explicit_opt_in_and_personal_password(self):
+        import time
+
+        def login(password, remember):
+            return self.post(self.admin, "login", {"username": "admin", "password": password,
+                                                   "remember": remember}).headers["Set-Cookie"]
+
+        self.assertIn("Max-Age=43200", login(INITIAL, True))
+        self.ok(self.admin, "change-password", current=INITIAL, password=CHANGED)
+        self.assertIn("Max-Age=43200", login(CHANGED, "false"))
+        self.assertIn("Max-Age=2592000", login(CHANGED, True))
+        now = time.time()
+        with patch("scholar.accounts.time.time", return_value=now + 29 * 86400):
+            self.assertIsNotNone(self.ok(self.admin, "session")["user"])
+        with patch("scholar.accounts.time.time", return_value=now + 31 * 86400):
+            self.assertIsNone(self.ok(self.admin, "session")["user"])
 
     def test_first_login_and_password_rotation_revoke_sessions(self):
         other = self.app.test_client()

@@ -14,6 +14,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 ROLES = ("admin", "editor", "viewer")
 SESSION_SECONDS = 12 * 3600
+REMEMBER_SECONDS = 30 * 24 * 3600
 LOCK_SECONDS = 15 * 60
 USER_LIMIT = 5
 IP_LIMIT = 25
@@ -139,7 +140,7 @@ class Accounts:
                 return None
             return _insert(db, username, password, "admin")
 
-    def login(self, username, password, ip):
+    def login(self, username, password, ip, *, remember=False):
         name = username if isinstance(username, str) and USERNAME.fullmatch(username) else ""
         user_key = _digest("user:" + name.lower())
         ip_key = _digest("ip:" + str(ip or "unknown")[:128])
@@ -156,7 +157,8 @@ class Accounts:
                 token = secrets.token_urlsafe(32)
                 db.execute("DELETE FROM login_limits WHERE bucket=?", (user_key,))
                 db.execute("DELETE FROM sessions WHERE expires_at<=?", (now,))
-                db.execute("INSERT INTO sessions VALUES(?,?,?)", (_digest(token), row["id"], now + SESSION_SECONDS))
+                duration = REMEMBER_SECONDS if remember and not row["must_change"] else SESSION_SECONDS
+                db.execute("INSERT INTO sessions VALUES(?,?,?)", (_digest(token), row["id"], now + duration))
                 db.execute("UPDATE accounts SET last_login=? WHERE id=?", (_timestamp(), row["id"]))
                 return token, _public(_lookup(db, row["id"]))
             db.executemany("""INSERT INTO login_limits VALUES(?,1,?)

@@ -70,6 +70,28 @@ class TeamBrowserTest(unittest.TestCase):
         self.assertEqual(page.locator("#admin,[data-action=users]").count(), 0)
         self.assertFalse(self.errors)
 
+    def test_remember_device_and_clear_username(self):
+        page = self.page
+        page.set_viewport_size(dict(width=390, height=844))
+        page.goto(self.origin)
+        page.check('[name="saveName"]')
+        page.check('[name="remember"]')
+        self.login("admin", self.password)
+        page.wait_for_selector(".top .profile:enabled")
+        state = page.context.storage_state()
+        self.assertNotIn(self.password, str(state))
+        restored = page.context.browser.new_context(storage_state=state)
+        self.addCleanup(restored.close)
+        other = restored.new_page()
+        other.goto(self.origin)
+        other.click(".top .profile")
+        other.click("#popup [data-action=logout]")
+        self.assertEqual(other.input_value("#access-username"), "admin")
+        self.assertEqual(other.input_value("#access-password"), "")
+        other.uncheck('[name="saveName"]')
+        other.reload()
+        self.assertEqual(other.input_value("#access-username"), "")
+
     def test_administration(self):
         page = self.page
         for n in range(11):

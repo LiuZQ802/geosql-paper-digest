@@ -13,10 +13,10 @@ from flask import Flask, Response, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from . import studio
-from .accounts import AccountError, Accounts, SESSION_SECONDS
+from .accounts import AccountError, Accounts, REMEMBER_SECONDS, SESSION_SECONDS
 from .team_feed import TeamFeed
 
-STATIC_FILES = {*studio.FILES, "accounts.js", "pages-layout.js", "alpine.webp", "admin.js", "team.css"}
+STATIC_FILES = {*studio.FILES, "accounts.js", "pages-layout.js", "delta.webp", "admin.js", "team.css"}
 EDIT_ACTIONS = {"create", "read", "save", "archive", "export", "image", "add-picture", "generate"}
 
 
@@ -120,7 +120,7 @@ def create_app(home: Path, origin="http://127.0.0.1:8777", catalog_loader=None):
             "base-uri 'none'; form-action 'none'",
         })
         if request.endpoint == "static_file" and response.status_code == 200:
-            if request.view_args["name"] in {"alpine.webp", "mark.svg"}:
+            if request.view_args["name"] in {"delta.webp", "mark.svg"}:
                 response.headers["Cache-Control"] = "private, max-age=86400"
             else:
                 response.headers["Cache-Control"] = "private, no-cache"
@@ -194,10 +194,13 @@ def create_app(home: Path, origin="http://127.0.0.1:8777", catalog_loader=None):
         if action == "login":
             # The private proxy overwrites X-Real-IP. No forwarding chains are trusted.
             ip = request.headers.get("X-Real-IP") if secure else None
-            new_token, user = accounts.login(data.get("username"), data.get("password"), ip or request.remote_addr)
+            remember = data.get("remember") is True
+            new_token, user = accounts.login(data.get("username"), data.get("password"), ip or request.remote_addr,
+                                             remember=remember)
             accounts.logout(token)
             result = jsonify(user=user)
-            result.set_cookie(cookie, new_token, max_age=SESSION_SECONDS, httponly=True, secure=secure,
+            duration = REMEMBER_SECONDS if remember and not user["mustChange"] else SESSION_SECONDS
+            result.set_cookie(cookie, new_token, max_age=duration, httponly=True, secure=secure,
                               samesite="Strict", path="/")
             return result
         if action in {"logout", "change-password"}:

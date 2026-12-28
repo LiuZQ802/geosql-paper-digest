@@ -74,14 +74,14 @@ export function createAccounts({$, api, esc, btn, ico, opt, modal, toast, open})
   $('#terrain').innerHTML=`<div class="atlas-logo"><img src="./mark.svg" alt="">GeoBrief<span>公众号工作台</span></div>
     <div class="atlas-caption"><svg width="37" height="37" viewBox="0 0 40 40" fill="none" stroke="currentColor">
       <circle cx="20" cy="20" r="16"/><path d="M20 0v7m0 26v7M0 20h7m26 0h7"/><path fill="currentColor" d="M15 25 24 9l-4 12z"/><path d="m24 9 1 19-5-7z"/>
-    </svg>高山河谷<i></i>ALPINE VALLEY</div>`;
+    </svg>河口三角洲<i></i>RIVER DELTA</div>`;
   const pane=document.createElement('div');
   pane.className='login-pane';
   pane.append($('#unlock'),$('.entryfoot'));
   $('#entry').append(pane);
 
   function decorateFields(form){
-    for(const input of form.querySelectorAll('input:not([type=hidden])')){
+    for(const input of form.querySelectorAll('input:not([type=hidden],[type=checkbox])')){
       const isPassword=input.type==='password';
       const label=input.closest('label');
       input.id='access-'+input.name;
@@ -122,15 +122,35 @@ export function createAccounts({$, api, esc, btn, ico, opt, modal, toast, open})
     $('.entryfoot').innerHTML=user?'<span>当前账号 · '+esc(user.username)+'</span>'+btn('logout','退出登录')
       :'<span>还没有账号？请联系团队管理员开通</span>';
     decorateFields(form);
+    if(!user){
+      const option=form.elements.saveName;
+      try{
+        const saved=localStorage.getItem('geoBrief:username');
+        if(saved){form.elements.username.value=saved;option.checked=true}
+        option.onchange=()=>{
+          if(!option.checked)try{localStorage.removeItem('geoBrief:username')}catch{}
+        };
+      }catch{option.disabled=true}
+    }
     bind(form,submit);
     $('#gate').hidden=false;
-    if(matchMedia('(pointer:fine)').matches)form.querySelector('input:not([type=hidden])')?.focus({preventScroll:true});
+    if(matchMedia('(pointer:fine)').matches){
+      const first=!user&&form.elements.username.value?form.elements.password:form.querySelector('input:not([type=hidden])');
+      first?.focus({preventScroll:true});
+    }
   }
   async function enter(member,notice=''){
     user=member;
-    if(!user)return gate('欢迎回来',notice||'登录团队账号，继续今天的选题与写作。',
-      username+password('password','密码',true),'登录工作台',async values=>{
-        const result=await api('login',values);
+    if(!user)return gate('欢迎回来',notice||'登录账号，继续今天的选题与写作。',
+      username+password('password','密码',true)+`<div class="login-options">
+        <label><input type="checkbox" name="saveName">记住账号</label>
+        <label title="仅在个人设备上使用"><input type="checkbox" name="remember">保持登录 30 天</label>
+      </div>`,'登录工作台',async values=>{
+        const result=await api('login',{username:values.username,password:values.password,remember:values.remember==='on'});
+        try{
+          if(values.saveName)localStorage.setItem('geoBrief:username',result.user.username);
+          else localStorage.removeItem('geoBrief:username');
+        }catch{}
         channel?.postMessage('login');
         await enter(result.user);
       });
@@ -138,7 +158,8 @@ export function createAccounts({$, api, esc, btn, ico, opt, modal, toast, open})
     $('#unlock').replaceChildren();
     $('#unlock').onsubmit=null;
     $('.entryfoot').replaceChildren();
-    try{await open(user);route()}
+    if(user.role!=='admin')route();
+    try{await open(user);if(user.role==='admin')route()}
     catch(e){gate('暂时无法读取论文库',e.message,'','重试',()=>enter(user))}
   }
   async function start(){
