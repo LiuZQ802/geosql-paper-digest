@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -121,6 +122,31 @@ class FeedTests(unittest.TestCase):
             self.assertIn("a", papers)
             self.assertFalse(list(pictures.folder.glob("*")))
             self.assertFalse((self.home / "bad").exists())
+
+    def test_expired_feed_serves_verified_cache_during_single_download(self):
+        feed = TeamFeed(self.home, background=True)
+        self.file.write_bytes(encrypt(payload()))
+        feed.get()
+        feed._expires = 0
+        ready, finish = threading.Event(), threading.Event()
+        fresh = encrypt(payload("2026-07-02"))
+
+        def download(url):
+            ready.set()
+            finish.wait(5)
+            return fresh
+
+        self.download.side_effect = download
+        try:
+            self.assertEqual(feed.get()[0]["a"]["date"], "2026-07-01")
+            self.assertTrue(ready.wait(2))
+            worker = feed._worker
+            self.assertEqual(feed.get()[0]["a"]["date"], "2026-07-01")
+            self.download.assert_called_once()
+        finally:
+            finish.set()
+        worker.join(5)
+        self.assertEqual(feed.get()[0]["a"]["date"], "2026-07-02")
 
     def test_only_verified_and_nonregressing_ciphertext_is_saved(self):
         original = encrypt(payload())

@@ -845,12 +845,19 @@ async function openAccount(user){
     delete views.drafts;
     $('#bar [data-action=new]')?.remove();
   }
-  await refresh(true);
-  $('.top').insertAdjacentHTML('beforeend',btn('account','<span>'+esc(user.username)+'</span>','user','','profile','我的账号 · '+user.username));
+  const top=$('.top');
+  if(!top.querySelector('.profile'))top.insertAdjacentHTML('beforeend',btn('account','<span>'+esc(user.username)+'</span>','user','','profile','我的账号 · '+user.username));
+  const controls=top.querySelectorAll('input,button');
+  controls.forEach(el=>el.disabled=true);
   reveal();
+  try{await refresh(true)}
+  catch(e){
+    $('#bar').hidden=$('#workspace').hidden=true;
+    throw e;
+  }finally{controls.forEach(el=>el.disabled=false)}
 }
 if(accounts){
-  await busy('正在打开团队工作台…',()=>accounts.start());
+  await accounts.start();
 }else if(shared){
   terrain();$('#gate').hidden=false;
   $('#unlock').onsubmit=async e=>{

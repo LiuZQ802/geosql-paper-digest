@@ -144,7 +144,8 @@ export function createAccounts({$, api, esc, btn, ico, opt, modal, toast, open})
   async function start(){
     const notice=history.state?.notice;
     if(notice)history.replaceState(null,'');
-    try{await enter((await api('session')).user,notice)}
+    const initial=$('meta[name=initial-user]');
+    try{await enter(initial?JSON.parse(initial.content):(await api('session')).user,notice)}
     catch(e){await enter(null,e.message)}
   }
 

@@ -122,6 +122,20 @@ class TeamServerTest(unittest.TestCase):
         self.assertIn("no-store", res.headers["Cache-Control"])
         self.assertEqual(client.get("/", base_url="https://other.invalid").status_code, 403)
 
+    def test_initial_session_private_and_static_assets_revalidated(self):
+        def get(path, **headers):
+            return self.admin.get(path, base_url=ORIGIN, headers=headers)
+
+        self.assertIn(b'name="initial-user" content="null"', get("/").data)
+        self.activate(self.admin, "admin")
+        index = get("/")
+        self.assertIn(b'&quot;username&quot;: &quot;admin&quot;', index.data)
+        self.assertIn("no-store", index.headers["Cache-Control"])
+        self.assertNotIn(b"initial-user", get("/", **{"Sec-Fetch-Site": "cross-site"}).data)
+        script = get("/accounts.js")
+        self.assertEqual(get("/accounts.js", **{"If-None-Match": script.headers["ETag"]}).status_code, 304)
+        self.assertIn("max-age=", get("/alpine.webp").headers["Cache-Control"])
+
     def test_origin_and_custom_header_required_even_on_login(self):
         login = {"username": "admin", "password": INITIAL}
         for headers in ({"Origin": ORIGIN}, {"X-Studio": "accounts"},

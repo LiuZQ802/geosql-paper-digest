@@ -66,11 +66,13 @@ def _rank(papers):
 
 
 class TeamFeed:
-    def __init__(self, home: Path, catalog_loader=None):
+    def __init__(self, home: Path, catalog_loader=None, *, background=False):
         self.home = Path(home)
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.cache = self.home / "feed.json"
         self.loader = catalog_loader
+        self.background = background and catalog_loader is None
+        self._worker = None
         self.lock = threading.Lock()
         self._key = None
         self._reset()
@@ -143,7 +145,9 @@ class TeamFeed:
         # A provisioned feed must be immediately usable, even on an offline first boot.
         if self._read_cache() and not refresh:
             return ""
-        raw = studio.download_catalog(FEED_URL)
+        return self._accept(studio.download_catalog(FEED_URL))
+
+    def _accept(self, raw):
         embedded = {}
         records = self._decode(raw, embedded)
         with _commit(self.home):
@@ -158,13 +162,46 @@ class TeamFeed:
                 return "论文已加载，但无法写入离线缓存，请联系管理员。"
         return ""
 
+    def _update(self, key):
+        # Download outside the reader lock. Never install across credential changes.
+        try:
+            raw = studio.download_catalog(FEED_URL)
+            with self.lock:
+                if key == self._key == self._credential():
+                    self.notice = self._accept(raw)
+        except (requests.RequestException, OSError, ValueError, TypeError, KeyError):
+            with self.lock:
+                if key == self._key:
+                    self.notice = "团队论文库暂时无法更新，正在使用已验证的缓存。"
+        finally:
+            with self.lock:
+                if key == self._key:
+                    self._expires = time.monotonic() + (COOLDOWN if self.notice else TTL)
+                self._worker = None
+
     def get(self, refresh=False):
+        result = self._get(refresh)
+        if isinstance(result, threading.Thread):
+            # Only the user who clicked refresh waits, never holding the reader lock.
+            result.join()
+            return self._get(False)
+        return result
+
+    def _get(self, refresh):
         with self.lock:
             key = self._credential()
             if key != self._key:
                 self._reset()
                 self._key = key
             now = time.monotonic()
+            if self.background and self.papers:
+                if not self._worker and (now >= self._expires or (refresh and now >= self._manual)):
+                    self._worker = threading.Thread(target=self._update, args=(key,), daemon=True)
+                    self._worker.start()
+                if refresh and self._worker:
+                    self._manual = now + COOLDOWN
+                    return self._worker
+                return self.papers, self.pictures, self.notice
             if now >= self._expires or (refresh and now >= self._manual):
                 try:
                     self.notice = self._sync(refresh)

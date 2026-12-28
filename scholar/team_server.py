@@ -1,5 +1,7 @@
 """Account-only HTTP surface. Run one threaded WSGI worker behind the bundled TLS proxy."""
 import argparse
+import html
+import json
 import mimetypes
 import os
 import sys
@@ -22,7 +24,7 @@ class Workspaces:
     """Only the sanitized paper cache is common. A user's directory comes from the DB id."""
     def __init__(self, home, loader):
         self.home = home
-        self.feed = TeamFeed(home, catalog_loader=loader)
+        self.feed = TeamFeed(home, catalog_loader=loader, background=True)
         self.lock = threading.Lock()
         self.spaces = {}
         self.generating = set()
@@ -117,6 +119,13 @@ def create_app(home: Path, origin="http://127.0.0.1:8777", catalog_loader=None):
             "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; "
             "base-uri 'none'; form-action 'none'",
         })
+        if request.endpoint == "static_file" and response.status_code == 200:
+            if request.view_args["name"] in {"alpine.webp", "mark.svg"}:
+                response.headers["Cache-Control"] = "private, max-age=86400"
+            else:
+                response.headers["Cache-Control"] = "private, no-cache"
+                response.add_etag()
+                response.make_conditional(request)
         return response
 
     @app.errorhandler(Exception)
@@ -143,7 +152,14 @@ def create_app(home: Path, origin="http://127.0.0.1:8777", catalog_loader=None):
     @app.get("/")
     def index():
         content = (studio.STATIC / "index.html").read_bytes().replace(b"__SESSION__", b"accounts")
-        content = content.replace(b"</head>", b'<link rel="stylesheet" href="./team.css"></head>')
+        head = ('<link rel="stylesheet" href="./team.css">'
+                '<link rel="modulepreload" href="./accounts.js">'
+                '<link rel="modulepreload" href="./art.js">')
+        # A cross-site navigation may omit a Strict cookie. Recheck it from the page.
+        if request.headers.get("Sec-Fetch-Site") != "cross-site":
+            user = accounts.resolve(request.cookies.get(cookie))
+            head += f'<meta name="initial-user" content="{html.escape(json.dumps(user))}">'
+        content = content.replace(b"</head>", head.encode() + b"</head>")
         return Response(content.replace(b'content="no-referrer"', b'content="same-origin"'), mimetype="text/html")
 
     @app.get("/<name>")
