@@ -23,8 +23,21 @@
   justify-content:space-between;
   padding:clamp(28px,3vw,58px);
   background:linear-gradient(#03173385,transparent 28%,transparent 76%,#02183399),
-    #062241 url("./delta.webp") center 42% / cover no-repeat;
+    #062241 url("./geosql.webp") center 24% / cover no-repeat;
 }
+.geo-query {
+  margin:clamp(26px,6svh,76px) 0 auto;
+  color:white;font-size:clamp(17px,1.45vw,24px);font-weight:600;
+  text-shadow:0 1px 5px #001329;
+}
+.geo-query div:before {content:"›";color:#56eeff;margin-right:.55em}
+.geo-query code {
+  display:block;margin-top:12px;color:#e5f4ff;
+  font:500 clamp(14px,1.15vw,19px)/1.65 Consolas,Menlo,monospace;
+}
+.geo-query b {color:#82baff}
+.geo-query em {color:#68f1ed;font-style:normal}
+.geo-query strong {color:#ffcb69}
 .atlas-logo,.atlas-caption {display:flex;align-items:center}
 .atlas-logo {
   color:white;
@@ -135,7 +148,7 @@
 @media(max-width:820px){
   .team-login #entry {
     position:relative;isolation:isolate;display:flex;flex-direction:column;
-    padding:max(94px,16svh) 18px max(28px,7svh);
+    padding:max(180px,21svh) 18px max(28px,7svh);
   }
   .team-login #terrain {
     position:absolute;inset:0;z-index:-1;
@@ -144,6 +157,8 @@
     padding:max(30px,env(safe-area-inset-top)) 26px;
   }
   .atlas-caption {display:none}
+  .geo-query {margin-top:20px;font-size:16px}
+  .geo-query code {margin-top:5px;font-size:clamp(12px,3.5vw,15px)}
   .atlas-logo {font-size:23px}
   .atlas-logo img {width:29px;margin-right:7px}
   .atlas-logo span {font-size:13px;margin-left:12px;padding-left:12px}
@@ -175,7 +190,9 @@
   .team-login .entryfoot {padding-top:16px;margin-top:22px}
 }
 @media(max-height:720px) and (max-width:820px){
-  .team-login #entry {padding:78px 14px 20px}
+  .team-login #entry {padding:146px 14px 20px}
+  .geo-query {margin-top:10px;font-size:14px}
+  .geo-query code {margin-top:3px;font-size:12px}
   .team-login #terrain {padding:24px}
   .login-pane {padding-block:20px}
   .team-login #unlock h1+p {margin-bottom:12px}

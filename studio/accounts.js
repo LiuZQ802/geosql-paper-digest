@@ -72,9 +72,12 @@ export function createAccounts({$, api, esc, btn, ico, opt, modal, toast, open})
   const gateNode=$('#gate');
   gateNode.className='team-login';
   $('#terrain').innerHTML=`<div class="atlas-logo"><img src="./mark.svg" alt="">GeoBrief<span>公众号工作台</span></div>
+    <div class="geo-query"><div>查找中心点 500 米内的建筑</div>
+      <code><b>SELECT</b> geom <b>FROM</b> buildings<br><b>WHERE</b> <em>ST_DWithin</em>(geog, $1, <strong>500</strong>);</code>
+    </div>
     <div class="atlas-caption"><svg width="37" height="37" viewBox="0 0 40 40" fill="none" stroke="currentColor">
       <circle cx="20" cy="20" r="16"/><path d="M20 0v7m0 26v7M0 20h7m26 0h7"/><path fill="currentColor" d="M15 25 24 9l-4 12z"/><path d="m24 9 1 19-5-7z"/>
-    </svg>河口三角洲<i></i>RIVER DELTA</div>`;
+    </svg>地理空间代码生成<i></i>TEXT TO GEOSQL</div>`;
   const pane=document.createElement('div');
   pane.className='login-pane';
   pane.append($('#unlock'),$('.entryfoot'));

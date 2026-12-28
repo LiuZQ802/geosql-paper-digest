@@ -16,7 +16,7 @@ from . import studio
 from .accounts import AccountError, Accounts, REMEMBER_SECONDS, SESSION_SECONDS
 from .team_feed import TeamFeed
 
-STATIC_FILES = {*studio.FILES, "accounts.js", "pages-layout.js", "delta.webp", "admin.js", "team.css"}
+STATIC_FILES = {*studio.FILES, "accounts.js", "pages-layout.js", "geosql.webp", "admin.js", "team.css"}
 EDIT_ACTIONS = {"create", "read", "save", "archive", "export", "image", "add-picture", "generate"}
 
 
@@ -120,7 +120,7 @@ def create_app(home: Path, origin="http://127.0.0.1:8777", catalog_loader=None):
             "base-uri 'none'; form-action 'none'",
         })
         if request.endpoint == "static_file" and response.status_code == 200:
-            if request.view_args["name"] in {"delta.webp", "mark.svg"}:
+            if request.view_args["name"] in {"geosql.webp", "mark.svg"}:
                 response.headers["Cache-Control"] = "private, max-age=86400"
             else:
                 response.headers["Cache-Control"] = "private, no-cache"

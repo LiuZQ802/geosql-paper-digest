@@ -134,7 +134,7 @@ class TeamServerTest(unittest.TestCase):
         self.assertNotIn(b"initial-user", get("/", **{"Sec-Fetch-Site": "cross-site"}).data)
         script = get("/accounts.js")
         self.assertEqual(get("/accounts.js", **{"If-None-Match": script.headers["ETag"]}).status_code, 304)
-        self.assertIn("max-age=", get("/delta.webp").headers["Cache-Control"])
+        self.assertIn("max-age=", get("/geosql.webp").headers["Cache-Control"])
 
     def test_origin_and_custom_header_required_even_on_login(self):
         login = {"username": "admin", "password": INITIAL}
