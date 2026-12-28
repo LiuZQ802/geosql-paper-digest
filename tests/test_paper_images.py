@@ -100,6 +100,23 @@ class PictureTest(unittest.TestCase):
                 self.assertEqual(z.read(asset), self.png)
                 self.assertIn(asset.encode(), z.read("preview.html"))
 
+    @patch("scholar.paper_files.requests.get")
+    @patch("scholar.paper_images.download")
+    def test_doi_lookup_only_fetches_approved_open_pdf(self, download, lookup):
+        paper = {"uid": "id", "doi": "10.1234/article"}
+        self.store.catalog([paper], [], resolve_doi=True)
+        lookup.return_value.status_code = 200
+        lookup.return_value.json.return_value = {
+            "doi": "https://doi.org/10.1234/article",
+            "locations": [{"is_oa": True, "pdf_url": "https://untrusted.example/file.pdf"},
+                          {"is_oa": True, "pdf_url": "https://arxiv.org/pdf/2601.12345"}]}
+        download.return_value = b"not a PDF"
+        with self.assertRaises(ValueError):
+            self.store.pdfs.get(paper["pdfKey"])
+        download.assert_called_once_with("https://arxiv.org/pdf/2601.12345", True)
+        with self.assertRaises(ValueError):
+            self.store.pdfs.get(paper["pdfKey"], cached_only=True)
+
     def test_exact_doi_match_uses_local_figure(self):
         folder = self.project / 'output' / 'example'
         (folder / 'figures').mkdir(parents=True)

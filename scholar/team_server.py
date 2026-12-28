@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
 from . import studio
@@ -236,6 +236,12 @@ def create_app(home: Path, origin="http://127.0.0.1:8777", catalog_loader=None):
         data, _ = spaces.feed.get()[1].cached(key)
         return image(data)
 
+    @app.get("/paper-pdf/<key>")
+    def paper_pdf(key):
+        current()
+        path = spaces.feed.get()[1].pdfs.get(key, cached_only=True)
+        return send_file(path, mimetype="application/pdf", as_attachment=True, download_name="paper.pdf")
+
     @app.get("/img/<draft_id>/<path:name>")
     def asset(draft_id, name):
         workspace = spaces.space(current(editor=True))
@@ -289,6 +295,11 @@ def create_app(home: Path, origin="http://127.0.0.1:8777", catalog_loader=None):
         if action == "picture":
             _, label = spaces.feed.get()[1].load(data["key"])
             return jsonify(src="/pictures/" + data["key"], label=label)
+        if action == "paper-pdf":
+            pictures = spaces.feed.get()[1]
+            with pictures.slots:
+                pictures.pdfs.get(data["key"])
+            return jsonify(ready=True)
         if action not in EDIT_ACTIONS:
             raise AccountError("服务器不支持此操作。", 403)
         if action == "create":

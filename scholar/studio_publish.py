@@ -30,7 +30,7 @@ _PAPER_HOSTS = {
     "www.tandfonline.com", "ibimapublishing.com", "onlinelibrary.wiley.com", "biss.pensoft.net",
     "v3.cadernoscajuina.pro.br", "www.alphaxiv.org", "www.irejournals.com", "www.sciopen.com",
     "journals.zeuspress.org", "papers.academic-conferences.org", "www.biorxiv.org",
-    "aclanthology.org", "openreview.net",
+    "aclanthology.org", "openreview.net", "www.vldb.org", "vldb.org",
 }
 
 

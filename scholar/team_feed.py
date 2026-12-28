@@ -105,7 +105,7 @@ class TeamFeed:
         if _rank(papers) < _rank(self.papers):
             return False
         pictures = Pictures(self.home, self.home)
-        pictures.catalog(papers.values(), [])
+        pictures.catalog(papers.values(), [], resolve_doi=True)
         for paper in papers.values():
             ready, pending = [], []
             for item in paper["pictures"]:

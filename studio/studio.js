@@ -96,6 +96,7 @@ function loadPicture(item){
 
 async function firstPicture(p){
   for(const item of p?.pictures||[]){
+    if(item.kind==='lookup')continue;
     const ready=await loadPicture(item);
     if(ready)return ready;
   }
@@ -122,8 +123,8 @@ const observePictures=new IntersectionObserver(entries=>{
 async function showPictures(container, paper, editing=false){
   const items=paper.pictures||[];
   if(!items.length)return;
-  const sources=items.filter(x=>x.kind!=='pdf');
-  const pdf=items.find(x=>x.kind==='pdf');
+  const sources=items.filter(x=>!['pdf','lookup'].includes(x.kind));
+  const pdf=items.find(x=>['pdf','lookup'].includes(x.kind));
   container.innerHTML='<small>正在加载论文配图…</small>';
   let found=(await Promise.all(sources.map(loadPicture))).filter(Boolean);
   if(!found.length && pdf)found=[await loadPicture(pdf)].filter(Boolean);
@@ -317,6 +318,32 @@ function quick(){
     ${(drafts?recent:db.articles).slice(0,3).map(p=>btn(drafts?'edit':'reuse',`<span>${esc(p.title||'未命名推文')}</span><small>${esc(p.updated.slice(0,10))}</small>`,'',drafts?p.id:p.folder,'recentrow',drafts?'继续编辑':'从文库复制到草稿')).join('')||'<p>暂无推文</p>'}</section>
     ${shared?`<section class="panel team-info"><h3>团队论文库</h3><p>每日同步精读和速览。草稿仅在此浏览器加密保存，请及时导出。</p>${btn('settings','写作与模型设置','gear')}</section>`:btn('settings','工作台设置','gear','','rail-settings')}`;
 }
+const pdfRequests=new Map();
+function paperLinks(p){
+  if(!p)return '';
+  const original=p.doi?'https://doi.org/'+p.doi:p.url;
+  return link(p.pdf_url,'原站 PDF')+link(original,'论文原文')+
+    (original!==p.url?link(p.url,'收录页'):'')+link(p.code_url,'项目代码');
+}
+function showPdf(box,p){
+  if(!box||!p)return;
+  const links=paperLinks(p);
+  box.innerHTML=links;
+  const key=p.pdfKey;
+  if(!accounts||!key)return;
+  box.innerHTML='<small>正在获取公开 PDF…</small>'+links;
+  if(!pdfRequests.has(key)){
+    pdfRequests.set(key,api('paper-pdf',{key}).then(()=>true).catch(()=>{
+      setTimeout(()=>pdfRequests.delete(key),120000);
+      return false;
+    }));
+  }
+  pdfRequests.get(key).then(ok=>{
+    if(!box.isConnected)return;
+    box.innerHTML=(ok?`<a href="/paper-pdf/${encodeURIComponent(key)}" download>下载已缓存 PDF ${ico('download')}</a>`
+      :'<small>未能自动下载，请打开原文链接</small>')+links;
+  });
+}
 function details(id){
   const p=papers.get(id), d=p.digest||{};
   const paragraphs=x=>(Array.isArray(x)?x:[x]).map(s=>'<p>'+esc(s)+'</p>').join('');
@@ -324,12 +351,13 @@ function details(id){
   <div class="meta">${esc(paperSource(p))} · ${esc(p.published||p.date)} · ${esc(p.trackName)}</div>
   <h2>${esc(paperTitle(p))}</h2>${p.title_zh?'<p>'+esc(p.title)+'</p>':''}
   <p class="authors">${esc(p.authors?.join('，'))}</p>
-  <div class="sources">${link(p.url,'论文原文')}${link(p.pdf_url,'PDF')}${link(p.code_url,'项目代码')}</div>
+  <div class="sources" id="detail-pdf"></div>
   ${p.digestDate?'<p>附 '+esc(p.digestDate)+' 的历史精读</p>':''}<blockquote>${esc(paperText(p))}</blockquote>
   <div class="paper-pictures" id="detail-pictures"></div>
   ${[['研究问题',d.problem],['方法',d.method],['实验证据',d.evidence],['研究价值',d.value],['局限',d.limitations],['论文摘要',p.abstract_zh||p.abstract]].map(([name,value])=>value?'<h3>'+name+'</h3>'+paragraphs(value):'').join('')}
   ${p.figures?.length?'<h3>原文配图</h3>'+p.figures.map((f,i)=>'<p>'+link(f.url,esc(f.caption||'查看原图 '+(i+1)))+'</p>').join(''):''}</div>`,
    btn('mark',marked(p)?'移出选题夹':'加入选题夹','bookmark',id,'border')+(reader()?'':btn('write','写推文','pen',id,'primary')),'wide');
+  showPdf($('#detail-pdf'),p);
   showPictures($('#detail-pictures'),p);
 }
 const teamModel=s=>s.teamModels?.join(' / ')||'团队模型';
@@ -393,7 +421,7 @@ function pickTemplate(id,preferred){
   if(thumb)Promise.resolve(preferred||firstPicture(p)).then(pic=>{
     if(!thumb.isConnected)return;
     if(pic)thumb.innerHTML=`<img src="${esc(pic.src)}" alt="${esc(pic.label)}">`;
-    else thumb.textContent='暂未取到原图';
+    else thumb.textContent=p.pdfKey?'将尝试从 PDF 提取':'暂未取到原图';
   });
 }
 function choose(kind,ids=[]){
@@ -422,10 +450,10 @@ async function paperFigures(p,kind,selected){
   if(selected)return [selected];
   const items=p?.pictures||[];
   const rank=x=>/overview|framework|architecture|pipeline|架构|框架|总览/i.test(x.caption+' '+x.note)?0:1;
-  const originals=items.filter(x=>x.kind!=='pdf'&&!x.label?.startsWith('PDF')).sort((a,b)=>rank(a)-rank(b));
+  const originals=items.filter(x=>!['lookup','pdf'].includes(x.kind)&&!x.label?.startsWith('PDF')).sort((a,b)=>rank(a)-rank(b));
   const ready=(await Promise.all(originals.slice(0,6).map(loadPicture))).filter(Boolean);
   if(ready.length)return kind==='brief'?ready.slice(0,1):ready;
-  const pdf=items.find(x=>x.kind==='pdf'||x.label?.startsWith('PDF'));
+  const pdf=items.find(x=>['lookup','pdf'].includes(x.kind)||x.label?.startsWith('PDF'));
   return pdf?[await loadPicture(pdf)].filter(Boolean):[];
 }
 async function create(kind,ids=[],folder=''){
@@ -520,6 +548,7 @@ function openEditor(data){
   <div class="sourcebar">${src.map(p=>link(p.url,esc(paperTitle(p)))).join('')}</div>`;
   for(const el of document.querySelectorAll('[data-field]'))el.value=draft[el.dataset.field]||'';
   updateCounts();preview(data);themeState();
+  if(accounts&&src.length===1)showPdf($('#editor .sourcebar'),src[0]);
   if(accounts&&draft.papers.length===1)watchWriting($('#writing-job'),draft.id);
   document.title=(draft.title||'推文编辑')+' · GeoBrief';
   window.scrollTo(0,0);
@@ -553,10 +582,13 @@ function showThumb(){
 }
 function media(){
   const sources=draft.papers.map(id=>papers.get(id)).filter(p=>p?.pictures?.length);
-  modal('稿件素材',`<p>在正文中放好光标后，点击图片插入。封面可在发布设置中指定。</p><div class="gallery">
+  const fill=accounts&&draft.papers.length===1&&sources.length&&!draft.body.includes('![');
+  modal('稿件素材',`<div class="sources" id="media-pdf"></div><p>在正文中放好光标后，点击图片插入。封面可在发布设置中指定。</p><div class="gallery">
    ${draft.assets.map(name=>`<button data-action="insert" data-id="${esc(name)}"><img loading="lazy" src="${esc(assetSrc(name))}" alt="${esc(name)}"><small>${esc(name)}</small></button>`).join('')||'<p>尚未添加本地图片</p>'}</div>
    ${sources.map((p,i)=>`<details class="source-pics" ${sources.length===1?'open':''}><summary>${esc(paperTitle(p))}</summary><div class="paper-pictures" id="source-${i}"></div></details>`).join('')}`,
+    (fill?btn('fill-pictures','自动补入原图','pic','','write'):'')+
     (hosted?'':btn('pdf','从 PDF 提取','file','','border'))+btn('image','上传图片','upload','','primary'),'wide');
+  if(draft.papers.length===1)showPdf($('#media-pdf'),papers.get(draft.papers[0]));
   sources.forEach((p,i)=>{
     const container=$('#source-'+i);
     const reveal=()=>{if(container.parentNode.open&&!container.childNodes.length)showPictures(container,p,true)};
@@ -653,9 +685,9 @@ async function dismissWriting(panel,token){
   panel.job=null;
   showWriting(panel,'');
 }
-async function generate(){
+async function supplement(){
   const includeAssets=[];
-  if($('#supply-figures')?.checked)await busy('正在补充原文配图…',async()=>{
+  await busy('正在补充原文配图…',async()=>{
     const pics=await paperFigures(papers.get(draft.papers[0]),draft.template);
     for(const pic of pics){
       const data=await api('add-picture',{id:draft.id,rev:draft.rev,key:pic.key});
@@ -663,6 +695,10 @@ async function generate(){
       includeAssets.push(data.added);
     }
   });
+  return includeAssets;
+}
+async function generate(){
+  const includeAssets=$('#supply-figures')?.checked?await supplement():[];
   const request={id:draft.id,rev:draft.rev,engine:accounts?'team':$('#engine').value,includeAssets,confirm:true};
   if(accounts){
     popup.close();
@@ -700,11 +736,13 @@ async function importProposal(){
 }
 function reviewProposal(){
   const count=(suggestion.body.match(/!\[/g)||[]).length;
-  const reminder=count?'已带入 '+count+' 张配图，请核对图注、位置和转载许可。':'未取得可用原图，请在「素材」中上传或选图。';
+  const paper=papers.get(draft.papers[0]);
+  const reminder=count?'已带入 '+count+' 张配图，请核对图注、位置和转载许可。':(paper?.pictures?.length?'初稿未配图，可在「素材」中查看原图。':'未收录原图，请通过原文链接核对并上传。');
   const article=suggestion.html||'<pre class="proposal">'+esc(suggestion.body)+'</pre>';
   const warning=suggestion.jobToken&&suggestion.sourceRev!==draft.rev?'<p class="warn">起草后你编辑过原稿。替换会覆盖后续改动，请先复制需要保留的内容。</p>':'';
-  modal('审核 AI 初稿',`${warning}<h3>${esc(suggestion.title)}</h3><p>${esc(suggestion.summary)}</p><p class="warn">${reminder}</p>${article}<p>${esc(suggestion.notes)}</p>`,
+  modal('审核 AI 初稿',`${warning}<h3>${esc(suggestion.title)}</h3><p>${esc(suggestion.summary)}</p><p class="warn">${reminder}</p><div class="sources" id="review-pdf"></div>${article}<p>${esc(suggestion.notes)}</p>`,
    btn('dismiss','保留原稿')+btn('accept','替换标题、摘要与正文','check','','primary'),'wide');
+  showPdf($('#review-pdf'),paper);
 }
 async function clipboard(value,html){
   try{
@@ -820,6 +858,15 @@ async function act(action,id){
       if(!hosted)localStorage.setItem('geoBrief:defaults',JSON.stringify(preferences));
       popup.close();changed();return save();
     case 'media':return media();
+    case 'fill-pictures':{
+      if(draft.body.includes('!['))return;
+      const includeAssets=await supplement();
+      if(!includeAssets.length)return toast('未提取到原图，请打开上方原文链接。',true);
+      const result=await api('preview-proposal',{id:draft.id,rev:draft.rev,body:draft.body,includeAssets});
+      $('#body').value=result.body;
+      popup.close();changed();await save();
+      return toast('已补入 '+includeAssets.length+' 张图片，请核对图注和位置。');
+    }
     case 'image':$('#file').dataset.role=id;$('#file').click();return;
     case 'pdf':
       if(!db.settings.pdf)return toast('未找到公众号技能，请检查工作台设置中的路径。',true);

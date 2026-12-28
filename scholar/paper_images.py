@@ -9,13 +9,13 @@ from urllib.parse import urljoin, urlsplit
 import fitz
 import requests
 
-from . import wechat_library as library
+from . import paper_files, wechat_library as library
 from .paper_pdf import FITZ_LOCK, preview
 from .util import UA
 from .wechat_layout import IMAGE
 
 IMAGE_HOSTS = {"arxiv.org", "media.springernature.com"}
-PDF_HOSTS = {"arxiv.org", "www.nature.com", "www.mdpi.com", "mdpi-res.com",
+PDF_HOSTS = {"arxiv.org", "www.vldb.org", "vldb.org", "www.nature.com", "www.mdpi.com", "mdpi-res.com",
              "www.researchsquare.com", "assets-eu.researchsquare.com", "assets.researchsquare.com",
              "ibimapublishing.com", "www.sciencedirect.com", "pdf.sciencedirectassets.com",
              "zenodo.org", "eartharxiv.org", "www.biorxiv.org", "openreview.net", "aclanthology.org"}
@@ -86,12 +86,14 @@ class Pictures:
     def __init__(self, home: Path, project: Path):
         self.project = project
         self.folder = home / "pictures"
+        self.pdfs = paper_files.PdfCache(home)
+        self.regions = {}
         self.sources = {}
         self.failures = {}
         self.slots = threading.BoundedSemaphore(3)
         self.locks = [threading.Lock() for _ in range(64)]
 
-    def catalog(self, papers, articles):
+    def catalog(self, papers, articles, *, resolve_doi=False):
         """Add public metadata for candidate pictures without any network calls."""
         known = {k: article for article in articles for k in _ids(article)}
         sources = {}
@@ -105,6 +107,7 @@ class Pictures:
                 item = dict(key=key, label=label, kind=kind, caption=caption, note=note)
                 p["pictures"].append(item)
                 sources[key] = (p["uid"], item, url, folder)
+                return key
 
             old = next((known[k] for k in _ids(p) if k in known), None)
             if old:
@@ -117,9 +120,23 @@ class Pictures:
                 url = fig.get("url") or ""
                 if allowed(url, IMAGE_HOSTS) and "/elements/" not in url.lower():
                     add("image", url, "原文配图", fig.get("caption") or "", fig.get("note") or "")
-            url = p.get("pdf_url") or ""
-            if allowed(url, PDF_HOSTS) and not old:
-                add("pdf", url, "PDF 预览")
+            url = paper_files.direct(p)
+            doi = (p.get("doi") or "").lower()
+            if not allowed(url, PDF_HOSTS):
+                url = ""
+            if not old and (url or (resolve_doi and doi)):
+                if url:
+                    p["pdf_url"] = url
+                p["pdfKey"] = self.pdfs.register(p, url)
+                if doi in paper_files.VERIFIED:
+                    for index, (num, page, _, note) in enumerate(paper_files.VERIFIED[doi][2]):
+                        label = f"原文图 {num} · 第 {page} 页" if num else "论文首页"
+                        key = add("region", url, label, note, note, stamp=str(num))
+                        self.regions[key] = (doi, index)
+                add("pdf" if url else "lookup", url, "PDF 预览")
+                for item in p["pictures"]:
+                    if item["kind"] in ("pdf", "region", "lookup"):
+                        item["pdfKey"] = p["pdfKey"]
         self.sources = sources
 
     def cached(self, key):
@@ -148,11 +165,15 @@ class Pictures:
                 if folder:
                     data = library.image_path(self.project, folder, url).read_bytes()
                 else:
-                    pdf = item["kind"] == "pdf"
                     with self.slots:
-                        data = download(url, pdf)
-                        if pdf:
-                            data, label = preview(data)
+                        if item.get("pdfKey"):
+                            data = self.pdfs.get(item["pdfKey"]).read_bytes()
+                            if key in self.regions:
+                                data = paper_files.extract_region(data, *self.regions[key])
+                            else:
+                                data, label = preview(data)
+                        else:
+                            data = download(url, False)
                 validate(data)
                 self.folder.mkdir(exist_ok=True)
                 temp = self.folder / (key + ".tmp")

@@ -275,6 +275,28 @@ class TeamServerTest(unittest.TestCase):
         self.denied(editor, "generate", **saved, engine="team", confirm=True)
         self.assertIn(editor.get(path, base_url=ORIGIN).status_code, (403, 404))
 
+    @patch("scholar.paper_images.download")
+    def test_catalog_pdf_cache_is_authenticated_and_scoped(self, download):
+        self.activate(self.admin, "admin")
+        with fitz.open() as pdf:
+            pdf.new_page().insert_text((50, 60), "Paper")
+            download.return_value = pdf.tobytes()
+        with patch.dict(PAPER, doi="10.14778/3860016.3860027"):
+            paper = self.ok(self.admin, "list")["papers"][0]
+        self.assertEqual(paper["pdf_url"], "https://www.vldb.org/pvldb/vol20/p609-tong.pdf")
+        key = paper["pdfKey"]
+        self.denied(self.admin, "paper-pdf", key="https://example.org/other.pdf")
+        for _ in range(2):
+            self.assertTrue(self.ok(self.admin, "paper-pdf", key=key)["ready"])
+        download.assert_called_once_with(paper["pdf_url"], True)
+        path = "/paper-pdf/" + key
+        self.assertEqual(self.app.test_client().get(path, base_url=ORIGIN).status_code, 401)
+        with self.admin.get(path, base_url=ORIGIN) as response:
+            self.assertEqual(response.data, download.return_value)
+            self.assertIn("attachment", response.headers["Content-Disposition"])
+        region = next(pic for pic in paper["pictures"] if pic["kind"] == "region")
+        self.denied(self.admin, "picture", key=region["key"])
+
     def test_background_generation_is_private_nonblocking_and_revision_safe(self):
         self.activate(self.admin, "admin")
         other, _ = self.member("othereditor", "editor")
