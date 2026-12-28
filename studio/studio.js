@@ -34,6 +34,11 @@ const paths = {
   phone:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M11 18h2',
   sort:'M3 6h13M3 12h10M3 18h6M18 11v10m-3-3 3 3 3-3',
   eye:'M2 12Q12-4 22 12 12 28 2 12M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  hiddenEye:'m3 3 18 18M9.4 4.6Q17 2 22 12l-2.8 3.6M6 6Q3 9 2 12q7 12 15 6M10 10a3 3 0 0 0 4 4',
+  lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
+  shield:'m12 2 8 3v6q0 7-8 11-8-4-8-11V5zM8.5 12l2.5 2.5 4.5-5',
+  blocked:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M6 6l12 12',
+  verified:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M8 12l3 3 5-6',
   user:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 6 0 0 1 16 0',
   users:'M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21a7 6 0 0 1 14 0M17 4a4 4 0 0 1 0 8M18 15q4 1 4 6',
   key:'M14 11a5.5 5.5 0 1 0-2-2L3 18v3h4v-3h3v-3zM17 7h.1',
@@ -225,7 +230,7 @@ function render(){
     const num=t?raw.filter(p=>p.trackName===t).length:raw.length;
     return btn('track',`<i class="dot d${i}"></i><span>${esc(short(t)||'全部方向')}</span><small>${num}</small>`,'',t,t===filter.track?'chosen':'',t||'全部方向')
   }).join('')}</div>`:''}
-  <footer>${accounts?.user?.role==='admin'?btn('users','用户管理','users'):''}
+  <footer>${accounts?.user?.role==='admin'?btn('users','用户管理','users','','','进入用户管理台'):''}
   ${btn('settings','工作台设置','gear')}${shared?btn('lock','锁定工作台','archive'):''}<div class="sync"><i></i>${hosted?'团队工作台':db.settings.catalogSource==='pages'?'本机 · 团队论文库':'本地工作台'}</div></footer>`;
   const items=raw.filter(p=>(!filter.track||p.trackName===filter.track) && (!filter.code||p.code_url) && (!filter.source||p.sources?.includes(filter.source)) );
   const shown=items.filter(p=>!filter.kind||filter.kind===p.kind);
@@ -637,7 +642,7 @@ function checks(submit=false){
 }
 async function act(action,id){
   if(accounts?.leaving)return;
-  if(accounts&&(!accounts.user||accounts.user.mustChange)&&action!=='logout')return;
+  if(accounts&&(!accounts.user||accounts.user.mustChange)&&!['logout','dismiss'].includes(action))return;
   if(reader()&&(!['account','password','logout','settings','dismiss','nav','refresh','clear','filter','applyfilter','resetfilter',
     'day','kind','track','more','details','enlarge','closezoom','mark'].includes(action)
     ||(action==='nav'&&!['feed','saved'].includes(id))))return toast('读者账号只能阅读、搜索和收藏论文。',true);
@@ -794,7 +799,9 @@ document.addEventListener('change',e=>{
   }
 });
 document.addEventListener('keydown',e=>{
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!draft&&!popup.open){e.preventDefault();$('#q').focus()}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!draft&&!popup.open){
+    e.preventDefault();($('#member-search')||$('#q')).focus();
+  }
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&draft){e.preventDefault();save().then(()=>toast(accounts?'已保存到个人草稿箱':'已保存到本机')).catch(fail)}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'&&e.target.id==='body'){e.preventDefault();act('bold')}
 });
@@ -843,7 +850,6 @@ async function openAccount(user){
   reveal();
 }
 if(accounts){
-  terrain();
   await busy('正在打开团队工作台…',()=>accounts.start());
 }else if(shared){
   terrain();$('#gate').hidden=false;

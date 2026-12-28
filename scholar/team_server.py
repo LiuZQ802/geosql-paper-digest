@@ -14,7 +14,7 @@ from . import studio
 from .accounts import AccountError, Accounts, SESSION_SECONDS
 from .team_feed import TeamFeed
 
-STATIC_FILES = {*studio.FILES, "accounts.js", "pages-layout.js"}
+STATIC_FILES = {*studio.FILES, "accounts.js", "pages-layout.js", "alpine.webp", "admin.js", "team.css"}
 EDIT_ACTIONS = {"create", "read", "save", "archive", "export", "image", "add-picture", "generate"}
 
 
@@ -143,6 +143,7 @@ def create_app(home: Path, origin="http://127.0.0.1:8777", catalog_loader=None):
     @app.get("/")
     def index():
         content = (studio.STATIC / "index.html").read_bytes().replace(b"__SESSION__", b"accounts")
+        content = content.replace(b"</head>", b'<link rel="stylesheet" href="./team.css"></head>')
         return Response(content.replace(b'content="no-referrer"', b'content="same-origin"'), mimetype="text/html")
 
     @app.get("/<name>")

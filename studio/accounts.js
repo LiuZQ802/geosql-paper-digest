@@ -21,7 +21,7 @@ export function createAccounts({$, api, esc, btn, ico, opt, modal, toast, open})
     opt(value,label,value===role)).join('')}</select></label>`;
   const errorBox='<p class="account-error" role="alert" hidden></p>';
   const channel='BroadcastChannel' in window?new BroadcastChannel('geoBrief:session'):null;
-  let user, leaving=false, members=[];
+  let user, leaving=false;
 
   // Drop every in-memory draft and pending edit on logout or a change in another tab.
   function leave(notice='登录已过期，请重新登录。'){
@@ -42,7 +42,7 @@ export function createAccounts({$, api, esc, btn, ico, opt, modal, toast, open})
       event.preventDefault();
       const button=form.querySelector('[type=submit]'),error=form.querySelector('.account-error');
       if(button.disabled)return;
-      button.disabled=true;error.hidden=true;
+      button.disabled=true;form.setAttribute('aria-busy','true');error.hidden=true;
       const values=Object.fromEntries(new FormData(form));
       try{
         if('repeat' in values){
@@ -55,7 +55,7 @@ export function createAccounts({$, api, esc, btn, ico, opt, modal, toast, open})
       }catch(e){
         error.textContent=e.message||'操作失败，请重试。';error.hidden=false;
         error.scrollIntoView({block:'nearest'});
-      }finally{button.disabled=false}
+      }finally{button.disabled=false;form.removeAttribute('aria-busy')}
     };
   }
   async function change({current,password}){
@@ -68,22 +68,68 @@ export function createAccounts({$, api, esc, btn, ico, opt, modal, toast, open})
     channel?.postMessage('logout');
     leave('已退出登录。');
   }
+  // Build the account login only for the hosted app. Keep the legacy standalone form intact.
+  const gateNode=$('#gate');
+  gateNode.className='team-login';
+  $('#terrain').innerHTML=`<div class="atlas-logo"><img src="./mark.svg" alt="">GeoBrief<span>公众号工作台</span></div>
+    <div class="atlas-caption"><svg width="37" height="37" viewBox="0 0 40 40" fill="none" stroke="currentColor">
+      <circle cx="20" cy="20" r="16"/><path d="M20 0v7m0 26v7M0 20h7m26 0h7"/><path fill="currentColor" d="M15 25 24 9l-4 12z"/><path d="m24 9 1 19-5-7z"/>
+    </svg>高山河谷<i></i>ALPINE VALLEY</div>`;
+  const pane=document.createElement('div');
+  pane.className='login-pane';
+  pane.append($('#unlock'),$('.entryfoot'));
+  $('#entry').append(pane);
+
+  function decorateFields(form){
+    for(const input of form.querySelectorAll('input:not([type=hidden])')){
+      const isPassword=input.type==='password';
+      const label=input.closest('label');
+      input.id='access-'+input.name;
+      label.htmlFor=input.id;
+      const line=document.createElement('div');
+      line.className='access-line';
+      label.after(line);
+      line.append(label);
+      if(!user&&isPassword){
+        const help=document.createElement('button');
+        help.type='button';help.className='reset-help';help.textContent='忘记密码？';
+        help.onclick=()=>modal('重置登录密码','<p>请联系团队管理员，提供你的用户名。管理员可在「用户管理」中重置密码。收到新的临时密码后，请登录并设置个人密码。</p>',btn('dismiss','知道了','','','primary'));
+        line.append(help);
+      }
+      const field=document.createElement('div');
+      field.className='access-input';
+      field.innerHTML=ico(isPassword?'lock':'user');
+      field.append(input);
+      line.after(field);
+      if(!isPassword)continue;
+      const toggle=document.createElement('button');
+      toggle.type='button';
+      const visibility=show=>{
+        input.type=show?'text':'password';
+        toggle.innerHTML=ico(show?'hiddenEye':'eye');
+        toggle.setAttribute('aria-label',(show?'隐藏':'显示')+label.textContent);
+      };
+      visibility(false);
+      toggle.onclick=()=>visibility(input.type==='password');
+      field.append(toggle);
+    }
+  }
   function gate(title,description,fields,label,submit){
     const form=$('#unlock');
     form.className='account-gate';
-    form.innerHTML=`<div class="wordmark"><img src="./mark.svg" alt="" width="30" height="30">GeoBrief</div>
-      <h1>${esc(title)}</h1><p>${esc(description)}</p>${fields}${errorBox}
-      <button type="submit" class="primary">${label} ${ico('right')}</button>`;
-    $('.entryfoot').innerHTML=user?'<span>当前用户 · '+esc(user.username)+'</span>'+btn('logout','退出登录')
-      :'<span>团队工作台</span><span>获取账号或重置密码请联系管理员</span>';
+    form.innerHTML=`<h1>${esc(title)}</h1><p>${esc(description)}</p>${fields}${errorBox}
+      <button type="submit" class="primary"><span>${label}</span> ${ico('arrow')}</button>`;
+    $('.entryfoot').innerHTML=user?'<span>当前账号 · '+esc(user.username)+'</span>'+btn('logout','退出登录')
+      :'<span>还没有账号？请联系团队管理员开通</span>';
+    decorateFields(form);
     bind(form,submit);
     $('#gate').hidden=false;
-    form.querySelector('input:not([type=hidden])')?.focus({preventScroll:true});
+    if(matchMedia('(pointer:fine)').matches)form.querySelector('input:not([type=hidden])')?.focus({preventScroll:true});
   }
   async function enter(member,notice=''){
     user=member;
-    if(!user)return gate('登录公众号工作台',notice||'从每日地学论文中选题，配图并编辑推文。',
-      username+password('password','密码',true),'登录',async values=>{
+    if(!user)return gate('欢迎回来',notice||'登录团队账号，继续今天的选题与写作。',
+      username+password('password','密码',true),'登录工作台',async values=>{
         const result=await api('login',values);
         channel?.postMessage('login');
         await enter(result.user);
@@ -92,7 +138,7 @@ export function createAccounts({$, api, esc, btn, ico, opt, modal, toast, open})
     $('#unlock').replaceChildren();
     $('#unlock').onsubmit=null;
     $('.entryfoot').replaceChildren();
-    try{await open(user)}
+    try{await open(user);route()}
     catch(e){gate('暂时无法读取论文库',e.message,'','重试',()=>enter(user))}
   }
   async function start(){
@@ -121,33 +167,36 @@ export function createAccounts({$, api, esc, btn, ico, opt, modal, toast, open})
   function changePassword(){
     editForm('修改密码',changeFields()+'<small>修改后，此账号在所有设备上都需要重新登录。</small>','修改并重新登录',change,'account');
   }
+  let dashboard;
   async function users(){
-    members=(await api('users')).users;
-    modal('用户管理',roleGuide+`<div class="user-toolbar row"><b>全部用户 · ${members.length}</b>
-      <div class="spacer"></div>${btn('create-user','创建用户','plus','','primary')}</div>
-      <div class="users">${members.map(m=>`<section>
-        <div class="member">
-          <div><b>${esc(m.username)}</b> ${user.id===m.id?'<small>（本人）</small>':''}
-            <span class="role-tag">${roles[m.role]}</span>
-            ${!m.active?'<small class="warn">已停用</small>':m.mustChange?'<small class="warn">待改密</small>':''}</div>
-          <small>最近登录 · ${esc(time(m.lastLogin))}</small>
-        </div>
-        <div class="member-actions">${user.id===m.id?btn('password','修改密码'):
-          btn('member-role','更改角色','',m.id)+btn('member-password','重置密码','',m.id)+
-          btn('member-active',m.active?'停用':'启用','',m.id,m.active?'warn':'')}</div>
-        </section>`).join('')}</div>`,'','wide');
+    if(user?.role!=='admin')return;
+    if(!dashboard){
+      const {createDashboard}=await import('./admin.js');
+      dashboard??=createDashboard({$,api,btn,ico,opt,esc,user,roles,rights,toast});
+    }
+    await dashboard.show();
   }
+  function route(){
+    if(!user||user.mustChange)return;
+    if(user.role!=='admin'){
+      if(location.hash==='#users')history.replaceState(null,'',location.pathname+location.search);
+      return;
+    }
+    if(location.hash==='#users')users().catch(e=>toast(e.message,true));
+    else dashboard?.close();
+  }
+  window.addEventListener('hashchange',route);
   function manage(action,id){
     if(user.role!=='admin')throw new Error('只有管理员可管理用户。');
     if(action==='users')return users();
-    const member=members.find(m=>m.id===Number(id));
+    const member=dashboard?.find(id);
     const save=async values=>{
       const form=$('#account-edit');
       if(member)await api('update-user',{id:member.id,...values});
       else await api('create-user',values);
       form.reset();
       if(!form.isConnected||!$('#popup').open)return;
-      await users();
+      await dashboard.show(!member);
       toast(member?'账号已更新':'已创建用户，请私下告知对方初始密码。');
     };
     if(action==='create-user')return editForm('创建用户',username+

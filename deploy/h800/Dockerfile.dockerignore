@@ -9,6 +9,7 @@
 !studio/
 !studio/*.js
 !studio/*.svg
+!studio/*.webp
 !studio/*.html
 !studio/*.css
 deploy/h800/private/
