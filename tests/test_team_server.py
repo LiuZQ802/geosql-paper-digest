@@ -1,5 +1,7 @@
 """Offline integration tests for the account-based studio. No listening socket required."""
 import tempfile
+import threading
+import time
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
@@ -272,6 +274,43 @@ class TeamServerTest(unittest.TestCase):
         self.denied(editor, "read", id=saved["id"])
         self.denied(editor, "generate", **saved, engine="team", confirm=True)
         self.assertIn(editor.get(path, base_url=ORIGIN).status_code, (403, 404))
+
+    def test_background_generation_is_private_nonblocking_and_revision_safe(self):
+        self.activate(self.admin, "admin")
+        other, _ = self.member("othereditor", "editor")
+        viewer, _ = self.member("readonly", "viewer")
+        draft = self.ok(self.admin, "create", **BRIEF)["draft"]
+        request = dict(id=draft["id"], rev=draft["rev"], engine="team", background=True, confirm=True)
+        started, finish = threading.Event(), threading.Event()
+
+        def delayed(*args):
+            started.set()
+            finish.wait(5)
+            return dict(body="模型初稿", notes="", title="标题", summary="摘要")
+
+        with patch.object(studio.writer, "generate", side_effect=delayed) as generate:
+            try:
+                job = self.ok(self.admin, "generate", **request)
+                self.assertTrue(started.wait(2))
+                self.assertEqual(job["state"], "running")
+                self.assertEqual(self.ok(self.admin, "generate", **request)["token"], job["token"])
+                generate.assert_called_once()
+                self.denied(viewer, "generation-status", id=draft["id"])
+                self.assertEqual(self.ok(other, "generation-status", id=draft["id"])["state"], "idle")
+                self.ok(self.admin, "save", **{**draft, "title": "用户仍在编辑"})
+            finally:
+                finish.set()
+            for _ in range(100):
+                status = self.ok(self.admin, "generation-status", id=draft["id"])
+                if status["state"] != "running":
+                    break
+                time.sleep(.01)
+            self.assertEqual(status["result"]["body"], "模型初稿")
+            self.assertEqual(self.ok(self.admin, "read", id=draft["id"])["draft"]["title"], "用户仍在编辑")
+            self.assertEqual(self.ok(other, "generation-status", id=draft["id"])["state"], "idle")
+            for token, state in (("stale", "ready"), (job["token"], "idle")):
+                result = self.ok(self.admin, "generation-dismiss", id=draft["id"], token=token)
+                self.assertEqual(result["state"], state)
 
     def test_confirmed_team_generation_only_and_no_desktop_tools(self):
         self.activate(self.admin, "admin")

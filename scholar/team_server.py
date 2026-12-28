@@ -4,8 +4,10 @@ import html
 import json
 import mimetypes
 import os
+import secrets
 import sys
 import threading
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -17,7 +19,8 @@ from .accounts import AccountError, Accounts, REMEMBER_SECONDS, SESSION_SECONDS
 from .team_feed import TeamFeed
 
 STATIC_FILES = {*studio.FILES, "accounts.js", "pages-layout.js", "geosql.webp", "admin.js", "team.css"}
-EDIT_ACTIONS = {"create", "read", "save", "archive", "export", "image", "add-picture", "generate", "preview-proposal"}
+EDIT_ACTIONS = {"create", "read", "save", "archive", "export", "image", "add-picture", "generate", "preview-proposal",
+                "generation-status", "generation-dismiss"}
 
 
 class Workspaces:
@@ -28,6 +31,7 @@ class Workspaces:
         self.lock = threading.Lock()
         self.spaces = {}
         self.generating = set()
+        self.jobs = {}
         self.team = studio.writer.available()
         self.models = studio.writer.team_models() if self.team else []
 
@@ -65,16 +69,72 @@ class Workspaces:
                              "wechat": False, "pdf": False, "miner": False, "defaultCover": False,
                              "themes": studio.layout.THEMES, "catalogNotice": notice, "catalogSource": "accounts"}}
 
+    def _expire_jobs(self):
+        now = time.monotonic()
+        for key, job in list(self.jobs.items()):
+            if job.get("finished", now) + 3600 <= now:
+                del self.jobs[key]
+
+    def status(self, uid, data, dismiss=False):
+        if not isinstance(data.get("id"), str):
+            raise AccountError("请选择稿件。")
+        key = (uid, data["id"])
+        with self.lock:
+            self._expire_jobs()
+            job = self.jobs.get(key)
+            if not job:
+                return {"state": "idle"}
+            if dismiss and job["token"] == data.get("token") and job["state"] != "running":
+                del self.jobs[key]
+                return {"state": "idle"}
+            return {**job, "elapsed": int(job.get("finished", time.monotonic()) - job["started"])}
+
+    def _run_job(self, space, uid, data, job):
+        try:
+            result = space.action("generate", data)
+            update = {"state": "ready", "result": result}
+        except Exception as exc:
+            message = "起草失败，原稿已保留，请稍后重试。"
+            if isinstance(exc, ValueError) and str(exc).startswith(("模型", "草稿", "缺少", "论文", "请先")):
+                message = str(exc)[:160]
+            update = {"state": "failed", "message": message}
+        with self.lock:
+            job.update(update, finished=time.monotonic())
+            self.generating.discard(uid)
+
     def generate(self, user, data):
         if data.get("engine", "team") != "team" or not self.team:
             raise AccountError("服务器仅提供已配置的团队模型。", 403)
+        if data.get("confirm") is not True or not isinstance(data.get("id"), str):
+            raise AccountError("请先确认起草。")
         uid = user["id"]
+        background = data.get("background") is True
+        space = self.space(user)
+        if background:
+            with space.lock:
+                if space.read(data["id"])["rev"] != data.get("rev"):
+                    raise AccountError("草稿已更新，请刷新后重试。", 409)
         with self.lock:
+            self._expire_jobs()
+            key = (uid, data["id"])
+            if background and key in self.jobs:
+                return dict(self.jobs[key])
             if uid in self.generating or len(self.generating) >= 3:
                 raise AccountError("有稿件正在生成，请稍后再试。", 429)
             self.generating.add(uid)
+            if background:
+                job = {"token": secrets.token_hex(12), "rev": data["rev"],
+                       "state": "running", "started": time.monotonic()}
+                self.jobs[key] = job
+                try:
+                    threading.Thread(target=self._run_job, args=(space, uid, data, job), daemon=True).start()
+                except RuntimeError:
+                    self.generating.discard(uid)
+                    del self.jobs[key]
+                    raise
+                return dict(job)
         try:
-            return self.space(user).action("generate", data)
+            return space.action("generate", data)
         finally:
             with self.lock:
                 self.generating.discard(uid)
@@ -224,6 +284,8 @@ def create_app(home: Path, origin="http://127.0.0.1:8777", catalog_loader=None):
             return jsonify(user=accounts.update(uid, target, data))
         if action == "list":
             return jsonify(spaces.listing(user, data.get("refresh") is True))
+        if action in {"generation-status", "generation-dismiss"}:
+            return jsonify(spaces.status(uid, data, dismiss=action == "generation-dismiss"))
         if action == "picture":
             _, label = spaces.feed.get()[1].load(data["key"])
             return jsonify(src="/pictures/" + data["key"], label=label)

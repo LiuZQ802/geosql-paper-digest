@@ -5,6 +5,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright
 from werkzeug.serving import make_server
@@ -19,6 +20,8 @@ class TeamBrowserTest(unittest.TestCase):
         server = make_server("127.0.0.1", 0, None, threaded=True)
         self.addCleanup(server.server_close)
         self.origin = f"http://127.0.0.1:{server.server_port}"
+        self.enterContext(patch("scholar.wechat_writer.available", return_value=True))
+        self.enterContext(patch("scholar.wechat_writer.team_models", return_value=["test-model"]))
         server.app = create_app(
             Path(temp.name),
             origin=self.origin,
@@ -91,6 +94,41 @@ class TeamBrowserTest(unittest.TestCase):
         other.uncheck('[name="saveName"]')
         other.reload()
         self.assertEqual(other.input_value("#access-username"), "")
+
+    def test_background_drafting_does_not_block_or_overwrite(self):
+        page = self.page
+        release = threading.Event()
+
+        def write(*args):
+            release.wait(12)
+            return dict(title="AI title", summary="Summary", body="Article", notes="")
+
+        self.enterContext(patch("scholar.wechat_writer.generate", side_effect=write))
+        self.addCleanup(release.set)
+        page.goto(self.origin)
+        self.login("admin", self.password)
+        page.click("[data-action=write]")
+        page.click("[data-action=use][data-id=feature]")
+        page.click("[data-action=ai]")
+        page.click("[data-action=generate]")
+        page.wait_for_selector("#writing-job:visible")
+        self.assertFalse(page.is_visible("#busy"))
+        self.assertFalse(page.is_visible("#popup"))
+        page.fill("#title", "My changes")
+        page.click("[data-action=back]")
+        release.set()
+        page.reload()
+        page.click("[data-action=edit]")
+        page.click("[data-action=job-review]")
+        self.assertIn("起草后你编辑过", page.inner_text("#popup"))
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        page.click("[data-action=accept]")
+        self.assertEqual(page.input_value("#title"), "My changes")
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.click("[data-action=accept]")
+        page.wait_for_selector("#writing-job", state="hidden")
+        self.assertEqual(page.input_value("#title"), "AI title")
+        self.assertFalse(self.errors)
 
     def test_administration(self):
         page = self.page

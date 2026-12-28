@@ -208,6 +208,9 @@ def _prepare(paper, template, project, limit=100000):
 def generate(paper: dict, template: str, project: Path) -> dict:
     """读取一篇日报记录或上传记录，生成可编辑的 Markdown。不会联网取论文或保存草稿。"""
     llm, models, limit = _client()
+    # Interactive drafts should fail over sooner than an unattended daily batch.
+    for endpoint in llm.endpoints.values():
+        endpoint["timeout"] = min(endpoint.get("timeout", 300), 240)
     paper, evidence, note, system = _prepare(paper, template, project, limit)
     try:
         result = llm.chat_json(models, system, json.dumps(evidence, ensure_ascii=False),

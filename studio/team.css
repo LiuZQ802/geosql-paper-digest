@@ -1,3 +1,9 @@
+#writing-job:not([hidden]) {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:9px 12px;
+  background:#edf4ff;color:#23467b;border-radius:10px;font-size:13px;line-height:1.55;
+}
+#writing-job span {flex:1 1 150px}
+#writing-job button {min-height:32px;padding:4px 9px;font-size:13px}
 #gate.team-login {
   background:#fff;
   display:block;

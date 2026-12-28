@@ -154,11 +154,13 @@ async function api(action, data={}, file) {
   const headers={'X-Studio':mode};
   if(file) Object.assign(headers, {'X-Draft':data.id,'X-Revision':data.rev,'X-Miner':data.miner?'yes':'no'});
   else headers['Content-Type']='application/json';
-  const r=await fetch('/api/'+action,{method:'POST',headers,body:file || JSON.stringify(data)});
+  const signal=accounts&&(action.startsWith('generation-')||data.background)&&AbortSignal.timeout
+    ?AbortSignal.timeout(12000):undefined;
+  const r=await fetch('/api/'+action,{method:'POST',headers,body:file || JSON.stringify(data),signal});
   if(!r.ok){
     if(accounts&&r.status===401&&!['login','session'].includes(action))accounts.leave();
     const detail=await r.json().catch(()=>null);
-    throw new Error(detail?.error||(r.status===403?'当前账号没有此操作权限。':'请求失败，请稍后重试。'));
+    throw Object.assign(new Error(detail?.error||(r.status===403?'当前账号没有此操作权限。':'请求失败，请稍后重试。')),{status:r.status});
   }
   return action==='export' ? r.blob() : r.json();
 }
@@ -502,6 +504,7 @@ function openEditor(data){
         ${btn('bold','<b>B</b>','','','','加粗所选文本')}${btn('heading','H2','','','','插入章节标题')}${btn('media','素材','pic')}${hosted?'':btn('pdf','导入 PDF','upload')}
         <div class="spacer"></div>${draft.papers.length<=1?btn('ai','AI 起草','spark','','write'):''}
       </div>
+      <div id="writing-job" hidden></div>
       <textarea id="body" data-field="body" spellcheck="false" aria-label="推文正文" placeholder="在这里写正文，使用 **文字** 加粗，## 1 标题 添加章节。"></textarea>
       <div class="tools foot"><small id="chars"></small><div class="spacer"></div>${btn('meta','封面与发布设置','gear','','border')}${btn('check','检查稿件','check','','border')}</div>
       <div hidden><input id="color" data-field="color"><input id="author" data-field="author"><input id="sourceUrl" data-field="sourceUrl"><input id="cover" data-field="cover"><textarea id="notes" data-field="notes"></textarea></div>
@@ -517,6 +520,7 @@ function openEditor(data){
   <div class="sourcebar">${src.map(p=>link(p.url,esc(paperTitle(p)))).join('')}</div>`;
   for(const el of document.querySelectorAll('[data-field]'))el.value=draft[el.dataset.field]||'';
   updateCounts();preview(data);themeState();
+  if(accounts&&draft.papers.length===1)watchWriting($('#writing-job'),draft.id);
   document.title=(draft.title||'推文编辑')+' · GeoBrief';
   window.scrollTo(0,0);
 }
@@ -602,6 +606,53 @@ function confirmAI(){
     <p>${draft.hasText?'请确认导入的 PDF 与选题一致。':'当前没有原文全文，模型会根据材料缩减篇幅。'}生成后可先预览，再决定是否替换当前稿件。</p>`,btn('dismiss','取消')+btn('generate','确认起草','spark','','primary'));
 }
 let suggestion;
+// Scope every response to one editor instance, even when reopening the same draft.
+function showWriting(panel,text,actions=''){
+  panel.hidden=!text;
+  panel.innerHTML='<span>'+esc(text)+'</span>'+actions;
+  const button=$('#editor [data-action=ai]');
+  if(button)button.disabled=!!text;
+}
+async function watchWriting(panel,id,start=null){
+  if(!panel.isConnected)return;
+  clearTimeout(panel.poll);
+  const serial=panel.serial=(panel.serial||0)+1;
+  if(start)showWriting(panel,'正在提交起草任务…');
+  let job;
+  try{
+    job=await api(start?'generate':'generation-status',start||{id});
+  }catch(e){
+    if(!panel.isConnected||serial!==panel.serial)return;
+    if(e.status>=400&&e.status<500&&e.status!==408){
+      showWriting(panel,'');toast(e.message,true);return;
+    }
+    showWriting(panel,'未能确认起草状态，原稿已保留。',btn('job-check','重新查询'));
+    panel.poll=setTimeout(()=>watchWriting(panel,id),6000);
+    return;
+  }
+  if(!panel.isConnected||serial!==panel.serial)return;
+  const previous=panel.job;
+  panel.job=job;
+  if(job.state==='running'){
+    const seconds=job.elapsed||0;
+    showWriting(panel,`后台起草中 · ${Math.floor(seconds/60)}分${seconds%60}秒。可继续编辑或返回，稍后打开本稿查看。`);
+    panel.poll=setTimeout(()=>watchWriting(panel,id),2500);
+  }else if(job.state==='ready'){
+    showWriting(panel,'初稿已生成，保留 1 小时。',btn('job-review','审核初稿','eye','','primary')+btn('job-dismiss','丢弃'));
+  }else if(job.state==='failed'){
+    showWriting(panel,job.message,btn('job-dismiss','关闭'));
+  }else{
+    showWriting(panel,'');
+    if(previous?.state==='running')toast('起草任务已失效，原稿已保留，请重新起草。',true);
+  }
+}
+async function dismissWriting(panel,token){
+  const job=await api('generation-dismiss',{id:draft.id,token});
+  if(!panel.isConnected)return;
+  if(job.state!=='idle')return watchWriting(panel,draft.id);
+  panel.job=null;
+  showWriting(panel,'');
+}
 async function generate(){
   const includeAssets=[];
   if($('#supply-figures')?.checked)await busy('正在补充原文配图…',async()=>{
@@ -612,7 +663,12 @@ async function generate(){
       includeAssets.push(data.added);
     }
   });
-  suggestion=await busy('模型正在起草…',()=>api('generate',{id:draft.id,rev:draft.rev,engine:accounts?'team':$('#engine').value,includeAssets,confirm:true}));
+  const request={id:draft.id,rev:draft.rev,engine:accounts?'team':$('#engine').value,includeAssets,confirm:true};
+  if(accounts){
+    popup.close();
+    return watchWriting($('#writing-job'),draft.id,{...request,background:true});
+  }
+  suggestion=await busy('模型正在起草…',()=>api('generate',request));
   reviewProposal();
 }
 function taskText(){
@@ -646,7 +702,8 @@ function reviewProposal(){
   const count=(suggestion.body.match(/!\[/g)||[]).length;
   const reminder=count?'已带入 '+count+' 张配图，请核对图注、位置和转载许可。':'未取得可用原图，请在「素材」中上传或选图。';
   const article=suggestion.html||'<pre class="proposal">'+esc(suggestion.body)+'</pre>';
-  modal('审核 AI 初稿',`<h3>${esc(suggestion.title)}</h3><p>${esc(suggestion.summary)}</p><p class="warn">${reminder}</p>${article}<p>${esc(suggestion.notes)}</p>`,
+  const warning=suggestion.jobToken&&suggestion.sourceRev!==draft.rev?'<p class="warn">起草后你编辑过原稿。替换会覆盖后续改动，请先复制需要保留的内容。</p>':'';
+  modal('审核 AI 初稿',`${warning}<h3>${esc(suggestion.title)}</h3><p>${esc(suggestion.summary)}</p><p class="warn">${reminder}</p>${article}<p>${esc(suggestion.notes)}</p>`,
    btn('dismiss','保留原稿')+btn('accept','替换标题、摘要与正文','check','','primary'),'wide');
 }
 async function clipboard(value,html){
@@ -782,10 +839,26 @@ async function act(action,id){
     case 'prompt':return clipboard(taskText());
     case 'import-proposal':return importProposal();
     case 'generate':return generate();
-    case 'accept':
+    case 'job-check':return watchWriting($('#writing-job'),draft.id);
+    case 'job-dismiss':{
+      const panel=$('#writing-job');
+      if(panel.job.state==='ready'&&!confirm('丢弃这份 AI 初稿？当前编辑的内容会保留。'))return;
+      return dismissWriting(panel,panel.job.token);
+    }
+    case 'job-review':{
+      const job=$('#writing-job').job;
+      suggestion={...job.result,jobToken:job.token,sourceRev:job.rev};
+      return reviewProposal();
+    }
+    case 'accept':{
+      const panel=$('#writing-job'),token=suggestion.jobToken;
+      if(token&&suggestion.sourceRev!==draft.rev&&!confirm('确定用 AI 初稿覆盖起草后编辑的标题、摘要和正文吗？'))return;
       for(const k of ['title','summary','body'])$('#'+k).value=suggestion[k];
       $('#notes').value=suggestion.notes+'\n\n'+$('#notes').value;
-      popup.close();changed();return save();
+      popup.close();changed();await save();
+      if(token&&panel.isConnected)await dismissWriting(panel,token);
+      return;
+    }
     case 'check':return checks();
     case 'submit':return checks(true);
     case 'transfer':
