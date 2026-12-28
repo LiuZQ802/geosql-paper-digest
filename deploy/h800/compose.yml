@@ -30,7 +30,8 @@ services:
     restart: unless-stopped
     depends_on: [app]
     ports:
-      - "${TEAM_PORT:-8777}:8443"
+      - "${TEAM_PORT:-8202}:8443"
+      - "127.0.0.1:8777:8443"
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - ./private/tls:/etc/nginx/tls:ro
