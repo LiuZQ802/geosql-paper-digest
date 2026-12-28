@@ -166,7 +166,7 @@ def digest(llm, paper, cfg):
     for attempt in range(2):  # 看起来被截断（多出奇怪字段、句子说一半）就重写一次
         try:
             d = llm.chat_json(lcfg["digest_model"], prompts.digest_system(cfg["profile"], cfg),
-                              prompts.digest_user(paper, text, src, figs), max_tokens=4000, temperature=0.3)
+                              prompts.digest_user(paper, text, src, figs), max_tokens=4600, temperature=0.3)
         except RuntimeError:
             return None
         bad = digest_problems(d)
@@ -183,12 +183,21 @@ def digest(llm, paper, cfg):
             picks.append({**figs[k], "note": str(f.get("note") or "")})
     if picks:
         paper["figures"] = picks[:3]
+    # Only attach a model label when every possible route is a known Qwen replica.
+    post = d.pop("post", None)
+    routes = lcfg["digest_model"]
+    routes = routes if isinstance(routes, list) else [routes]
+    limits = {"title": 64, "lead": 120, "closing": 350}
+    if (routes and set(routes) <= {"Qwen4-35B-A3B", "Qwen4-35B-A3B-2"}
+            and isinstance(post, dict)
+            and all(isinstance(post.get(k), str) and 0 < len(post[k].strip()) <= n for k, n in limits.items())):
+        d["post"] = {**{k: post[k].strip() for k in limits}, "model": "Qwen4-35B-A3B"}
     d["fulltext_source"] = src
     return d
 
 
 DIGEST_KEYS = {"tldr", "problem", "method", "evidence", "value", "inspiration", "limitations", "verdict",
-               "verdict_reason", "tags", "figures", "fulltext_source"}
+               "verdict_reason", "tags", "figures", "fulltext_source", "post"}
 _END = tuple("。！？；）」”.!?)%】…>")
 
 

@@ -6,3 +6,6 @@ __pycache__/
 logs/
 githubtoken.txt
 *token*.txt
+.studio/
+.pytest_cache/
+web/studio/

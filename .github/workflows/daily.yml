@@ -20,7 +20,7 @@ on:
         default: ""
   push:
     branches: [main]
-    paths: ["web/**"]       # 只改了页面或数据时，直接重新部署
+    paths: ["web/**", "studio/**", "scholar/studio*.py", "scholar/paper*.py", "scholar/wechat*.py", ".github/workflows/daily.yml"]
 
 permissions:
   contents: write
@@ -142,6 +142,22 @@ jobs:
         run: |
           sha=$(gh api "repos/${{ github.repository }}/contents/$FILE?ref=inbox" --jq .sha) || exit 0
           gh api -X DELETE "repos/${{ github.repository }}/contents/$FILE" -f message="processed $FILE" -f sha="$sha" -f branch=inbox >/dev/null
+
+      # Build the team catalog only in the Pages artifact. No decrypted paper files go into Git.
+      - name: Build encrypted GeoBrief workspace
+        env:
+          STUDIO_ACCESS_KEY: ${{ secrets.STUDIO_ACCESS_KEY }}
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+        run: |
+          if [ -n "$STUDIO_ACCESS_KEY" ]; then
+            if python -m scholar.studio_bundle --out "$RUNNER_TEMP/geobrief"; then
+              cp -R "$RUNNER_TEMP/geobrief" web/studio
+            else
+              echo "::warning::GeoBrief build failed. Publishing the original digest only."
+            fi
+          else
+            echo "Team workspace disabled. Publishing the original digest only."
+          fi
 
       - uses: actions/upload-pages-artifact@v3
         with:

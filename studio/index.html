@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://arxiv.org https://media.springernature.com; connect-src 'self' https://arxiv.org https://media.springernature.com">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="session" content="__SESSION__">
+<title>GeoBrief · 公众号工作台</title>
+<link rel="icon" href="./mark.svg">
+<link rel="stylesheet" href="./studio.css">
+<script type="module" src="./studio.js"></script>
+</head>
+<body>
+<section id="gate" hidden>
+  <div id="entry">
+    <div id="terrain" aria-hidden="true"><canvas></canvas></div>
+    <form id="unlock">
+      <div class="wordmark"><img src="./mark.svg" alt="" width="30" height="30">GeoBrief</div>
+      <h1>公众号工作台</h1>
+      <p>从每日地学论文中选题，配图并编辑推文。</p>
+      <label for="passphrase">团队访问密钥</label>
+      <input type="password" id="passphrase" placeholder="请输入访问密钥" required autocomplete="off" spellcheck="false" maxlength="512">
+      <p id="auth-error" role="alert" hidden></p>
+      <button type="submit" class="primary">进入工作台 <span data-icon="right"></span></button>
+    </form>
+    <div class="entryfoot"><span>密钥仅用于本机解密</span><a href="../">返回论文日报 <span data-icon="portal"></span></a></div>
+  </div>
+</section>
+<header id="bar" hidden>
+  <a class="brand" href="./" title="回到论文发现"><img src="./mark.svg" alt="" width="35" height="35">GeoBrief</a>
+  <div class="top">
+    <label class="search" id="search"><span data-icon="search"></span>
+      <input type="search" placeholder="搜索论文、作者、关键词…" id="q" aria-label="搜索论文、作者、关键词" autocomplete="off">
+      <kbd>Ctrl K</kbd>
+    </label>
+    <div class="spacer"></div>
+    <button data-action="refresh" id="refresh" title="重新读取本机日报与文库"><span data-icon="refresh"></span><span>刷新数据</span></button>
+    <button data-action="new" class="primary"><span data-icon="plus"></span>新建推文</button>
+  </div>
+</header>
+<div id="workspace" hidden>
+  <aside id="rail"></aside>
+  <main id="main">
+    <div class="flow">
+      <div id="heading"></div>
+      <div id="filters"></div>
+      <div id="feed" aria-live="polite"><div class="empty">正在读取论文与推文…</div></div>
+    </div>
+    <aside id="quick"></aside>
+  </main>
+</div>
+<div id="editor" hidden></div>
+<dialog id="popup" aria-labelledby="dialog-title"></dialog>
+<div id="notice" role="status" hidden></div>
+<div id="busy" hidden><div role="status"><i></i><span></span></div></div>
+<input hidden id="file" type="file" accept="image/png,image/jpeg,image/gif">
+<input hidden id="pdf" type="file" accept="application/pdf">
+</body>
+</html>
