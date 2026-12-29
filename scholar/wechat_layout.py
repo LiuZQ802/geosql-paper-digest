@@ -154,12 +154,17 @@ def inline(text, color):
     return "".join(chunks) + ESC(text[pos:])
 
 
+def complete_body(draft):
+    # Keep the official citations outside the editable field, including in exports.
+    return draft["body"] + ("\n\n" + draft["references"] if draft.get("references") else "")
+
+
 def render(draft, prefix="", markers=False):
     color = draft.get("color", DEFAULT)
     if color not in THEMES.values():
         raise ValueError("请选择有效主题色")
     out = ['<section style="font-size:16px;color:#282e38;line-height:1.8;letter-spacing:0.4px;word-break:break-word">']
-    for line in draft["body"].splitlines():
+    for line in complete_body(draft).splitlines():
         line = line.strip()
         if not line:
             continue
@@ -218,7 +223,8 @@ def warnings(draft):
 
 def portable(draft, load_image):
     """One snapshot for all three files. Never execute scripts from imported manuscripts."""
-    name, desc, body = (draft[k].strip() for k in ("title", "summary", "body"))
+    name, desc = (draft[k].strip() for k in ("title", "summary"))
+    body = complete_body(draft).strip()
     md = f"**标题**\n\n{name}\n\n**摘要**\n\n{desc}\n\n{body}\n"
     meta = f"**建议标题**\n\n{name}\n\n**建议分享摘要**\n\n{desc}\n\n**封面卡片图**\n\n{draft.get('cover') or '未指定'}\n\n**编辑备注**\n\n{draft['notes']}\n"
     preview = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">

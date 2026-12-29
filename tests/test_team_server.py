@@ -88,6 +88,42 @@ class TeamServerTest(unittest.TestCase):
         self.assertEqual((user["id"], user["role"]), (created["id"], role))
         return client, user["id"]
 
+    def test_official_news(self):
+        import io
+        import zipfile
+        from scholar.frontier import SITES
+        news = self.app.extensions["frontier"]
+        samples = {
+            "igarss": b"<table><tr><td>Abstract/Manuscript Submission Deadline</td><td>11 January 2099</td></tr></table>",
+            "policy": b"<p>The final submission deadline is 11 January 2099.</p><p>Full Papers (4 pages)</p><p>Abstracts (400-600 words)</p>"
+        }
+        news.refresh(samples.__getitem__)
+        self.denied(self.admin, "news")
+        self.activate(self.admin, "admin")
+        viewer, _ = self.member("viewer10", "viewer")
+        row = self.ok(viewer, "news")["items"][0]
+        self.assertTrue(row["verified"])
+        data = dict(id=row["id"], version=row["version"])
+        self.denied(viewer, "news-refresh")
+        self.denied(viewer, "news-draft", **data)
+        d = self.ok(self.admin, "news-draft", **data)["draft"]
+        d.update(body="编辑过的正文", references="omit")
+        saved = self.ok(self.admin, "save", **d)
+        self.assertIn("信息来源", saved["html"])
+        self.assertIn(SITES["policy"][1], saved["copy"])
+        self.assertEqual(self.ok(self.admin, "news-draft", **data)["draft"]["body"], d["body"])
+        export = self.post(self.admin, "export", saved["draft"])
+        with zipfile.ZipFile(io.BytesIO(export.data)) as bundle:
+            self.assertTrue(any(SITES["igarss"][1].encode() in bundle.read(n)
+                                for n in bundle.namelist() if n.endswith(".md")))
+        samples["policy"] = samples["policy"].replace(b"11 January", b"12 January")
+        news.refresh(samples.__getitem__)
+        self.assertEqual(news.listing()["items"][0]["blocked"], "官网日期冲突")
+        self.denied(self.admin, "news-draft", **data)
+        news.refresh({}.__getitem__)
+        self.assertTrue(news.listing()["sources"]["igarss"]["error"])
+        self.assertNotIn("article", news.listing()["items"][0])
+
     def picture(self, client, library, download):
         key = library["papers"][0]["pictures"][0]["key"]
         download.return_value = self.png(128)

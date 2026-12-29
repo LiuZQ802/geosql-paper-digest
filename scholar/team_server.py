@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from flask import Flask, Response, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
-from . import studio
+from . import studio, frontier
 from .accounts import AccountError, Accounts, REMEMBER_SECONDS, SESSION_SECONDS
 from .team_feed import TeamFeed
 
@@ -154,6 +154,7 @@ def create_app(home: Path, origin="http://127.0.0.1:8777", catalog_loader=None):
     accounts = Accounts(home / "accounts.sqlite3")
     app.extensions["accounts"] = accounts
     spaces = Workspaces(home, catalog_loader)
+    news = app.extensions["frontier"] = frontier.Frontier(home)
     cookie = "__Host-GeoBrief" if secure else "GeoBrief-dev"
     origins = {address.netloc.lower(): origin}
     if secure and os.getenv("TEAM_SSH_TUNNEL") == "1":
@@ -281,6 +282,29 @@ def create_app(home: Path, origin="http://127.0.0.1:8777", catalog_loader=None):
             return result
         user = current(editor=action in EDIT_ACTIONS)
         uid = user["id"]
+        if action == "news":
+            return jsonify(news.listing())
+        if action == "news-refresh":
+            if user["role"] != "admin":
+                raise AccountError("仅管理员可启动采集。", 403)
+            return jsonify(started=news.start())
+        if action == "news-draft":
+            if user["role"] == "viewer":
+                raise AccountError("需要编辑权限。", 403)
+            item = next((i for i in news.listing()["items"] if i["id"] == data.get("id")
+                         and i["version"] == data.get("version") and "article" in i), None)
+            if not item:
+                raise AccountError("消息已更新、过期或待核对，请刷新后重试。", 409)
+            space = spaces.space(user)
+            key = frontier.digest(["news", item["id"], item["version"]])
+            with space.lock:
+                if (space.folder(key) / "draft.json").exists():
+                    return jsonify(space.response(space.read(key)))
+                d = dict.fromkeys(studio.FIELDS, "")
+                d.update(id=key, template="news", color=studio.layout.DEFAULT, assets=[], papers=[],
+                         **item["article"])
+                space.write(d)
+                return jsonify(space.response(d))
         if action == "users":
             return jsonify(users=accounts.users(uid))
         if action == "create-user":
@@ -328,7 +352,9 @@ def create_app(home: Path, origin="http://127.0.0.1:8777", catalog_loader=None):
 
 def production():
     os.umask(0o077)
-    return create_app(Path(os.environ["TEAM_HOME"]), os.environ["TEAM_ORIGIN"])
+    app = create_app(Path(os.environ["TEAM_HOME"]), os.environ["TEAM_ORIGIN"])
+    app.extensions["frontier"].schedule()
+    return app
 
 
 if __name__ == "__main__":

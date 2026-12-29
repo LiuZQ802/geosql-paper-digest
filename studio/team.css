@@ -370,3 +370,18 @@ body:has(#admin:not([hidden])) :is(#bar,#workspace,#editor) {display:none}
   .u-permissions p {font-size:13px}
   .u-permissions button {padding:0;gap:2px}
 }
+
+.news-tabs,.bulletin .meta,.bulletin .bottom{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.news-tabs button{font-size:13px;min-height:32px;padding:0 10px}
+.bulletin time{margin-left:auto;color:#234da6;font-weight:600;font-variant-numeric:tabular-nums}
+.bulletin h2,.bulletin p{overflow-wrap:anywhere}
+.bulletin .bottom{font-size:13px;border-top:1px solid var(--line);padding-top:12px;margin-top:14px;gap:12px}
+.news-health p{font-size:13px;line-height:1.75;color:#50627c}
+.news-health>div{border-top:1px solid var(--line);padding:12px 0}
+.news-health a{font-size:14px;margin:5px 0}
+.news-health small,.bulletin strong{font-size:12px}
+.bulletin strong,.caution{color:#a54512}
+.verified{color:#0c745e}
+@media(max-width:700px){#rail nav{overflow-x:auto}#rail nav button{flex-shrink:0}.bulletin time{margin-left:0}}
+.bulletin summary{cursor:pointer;color:#375487;font-size:13px}
+.bulletin details p{white-space:pre-line}

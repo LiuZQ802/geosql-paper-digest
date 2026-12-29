@@ -56,13 +56,14 @@ const accounts=mode==='accounts' ? (await import('./accounts.js')).createAccount
 }) : null;
 const reader=()=>accounts?.user?.role==='viewer';
 const templates = {
+  news:['前沿资讯','官方公告快讯','讯'],
   feature:['论文荐读','内容导读、原图、分节解读与结语','深'],
   brief:['单篇速览','摘要与关键发现','简'],
   roundup:['多篇合辑','多篇论文合成一期','辑'],
   blank:['空白推文','自由撰写或导入 PDF',''],
   library:['文库稿件','从公众号文库导入','']
 };
-const views = {feed:['论文发现','compass'],saved:['选题夹','bookmark'],drafts:['草稿箱','file'],archive:['公众号文库','library']};
+const views = {feed:['论文发现','compass'],...(accounts?{news:['前沿资讯','calendar']}:{}),saved:['选题夹','bookmark'],drafts:['草稿箱','file'],archive:['公众号文库','library']};
 if(hosted){
   delete views.archive;
   templates.blank[1]='从空白稿件开始写作';
@@ -204,6 +205,7 @@ async function refresh(reset=false,force=false){
   if(reset&&db.settings.unavailableDrafts)toast('有 '+db.settings.unavailableDrafts+' 篇草稿无法用当前密钥读取，已保留原文件。',true);
 }
 function navigate(next){
+  if(next==='news')bulletin=null;
   view=next;
   $('#q').value='';
   filter={day:next==='feed'?latest:'',track:'',kind:'',source:'',order:'read',code:false,archived:false};
@@ -222,19 +224,83 @@ function scope(){
   const q=$('#q').value.trim();
   return db.papers.filter(p=>(view!=='saved'||marked(p)) && (!filter.day||p.date===filter.day) && match(p,q));
 }
+let bulletin=null, newsTimer, newsSeq=0;
+async function loadNews(){
+  clearTimeout(newsTimer);
+  const seq=++newsSeq;
+  try{
+    const data=await api('news',{background:true});
+    if(seq!==newsSeq||view!=='news')return;
+    bulletin=data;
+    paintNews();
+    if(data.running)newsTimer=setTimeout(()=>{if(view==='news')loadNews()},4000);
+  }catch(e){
+    if(view==='news')$('#feed').innerHTML='<div class="empty">'+esc(e.message)+btn('refresh','重试','refresh')+'</div>';
+  }
+}
+function paintNews(){
+  $('#q').placeholder='搜索资讯、机构、日期…';
+  $('#heading').innerHTML='<h1>前沿资讯</h1>';
+  $('#filters').hidden=true;
+  if(!bulletin){
+    $('#filters').innerHTML=$('#quick').innerHTML='';
+    $('#feed').innerHTML='<div class="empty">正在读取官方公告…</div>';
+    return loadNews();
+  }
+  const {sources,items,running}=bulletin, q=$('#q').value.trim().toLowerCase();
+  const categories=['全部','专刊征稿','会议截止','学术会议','政策与标准','领域动态','待核对','往期'];
+  const group=filter.kind||'全部';
+  const rows=items.filter(x=>(group==='往期'?x.old:!x.old&&(group==='待核对'?x.blocked:group==='全部'||x.kind===group))
+    &&[x.title,x.note,x.date,sources[x.site].name].join(' ').toLowerCase().includes(q));
+  rows.sort((a,b)=>Number(!!a.blocked)-Number(!!b.blocked)||b.seen.slice(0,10).localeCompare(a.seen.slice(0,10))
+    ||(a.label==='发布'&&b.label==='发布'?b.date.localeCompare(a.date):a.date.localeCompare(b.date)));
+  $('#heading').innerHTML+='<span class="counter">'+rows.length+'</span><div class="spacer"></div>'+
+    (running?'<small>正在核对官网…</small>':accounts.user.role==='admin'?btn('news-sync','立即采集','refresh','','border'):'');
+  $('#filters').hidden=false;
+  $('#filters').innerHTML='<div class="news-tabs">'+categories.map(c=>btn('news-group',c,'',c,c===group?'chosen':'')).join('')+'</div>';
+  $('#feed').innerHTML=rows.slice(0,limit).map(x=>`<article class="post panel bulletin">
+    <div class="meta"><span class="deep">${esc(x.kind)}</span>${esc(sources[x.site].name)}
+    <time>${esc(x.label+' '+x.date)}</time></div>
+    <h2>${esc(x.title)}</h2>
+    <p>${esc(x.lead)}</p>
+    ${x.detail?'<p>'+esc(x.note)+'</p>':''}
+    ${!x.detail&&x.note?'<details><summary>查看要点</summary><p>'+esc(x.note)+'</p></details>':''}
+    ${x.change?'<strong>'+esc(x.change)+'</strong>':''}
+    <div class="bottom">
+      <span class="${x.blocked?'caution':'verified'}">${esc(x.blocked||(x.verified?'官网双页一致':x.detail?'已匹配通知原文':'官网单页'))}</span>
+      ${x.links.map((u,n)=>link(u,n?(x.site==='jstars'?'征稿 PDF':'对照页'):'查看原文')).join('')}
+      <div class="spacer"></div>
+      ${!reader()&&x.article?btn('news-edit','编辑快讯','pen',x.id,'write'):''}
+    </div></article>`).join('')+(rows.length>limit?btn('more','加载更多','down','','more'):'')||
+    '<div class="empty">暂无符合条件的公告</div>';
+  const list=Object.values(sources);
+  $('#quick').innerHTML=`<section class="panel news-health"><h2>${ico('compass')}官方来源 · ${list.filter(s=>!s.error).length}/${list.length}</h2>
+    <p>每 6 小时采集。双页核对来自同一主办方。单页信息请在发布前复查，截止时区以官网为准。</p>
+    ${list.map(s=>`<div>${link(s.url,esc(s.name))}<small class="${s.error?'caution':'verified'}">${esc(s.error||'已获取')} ${s.checked?' · 上次成功 '+esc(s.checked.slice(5,16).replace('T',' ')):''}</small></div>`).join('')}
+    <p>时间按北京时间显示。超过 30 天的发布通知和已过日期的事项归入往期。</p>
+    <h2>需手动核对</h2>
+    ${link('https://www.sciencedirect.com/journal/isprs-journal-of-photogrammetry-and-remote-sensing/about/call-for-papers','ISPRS JPRS 专刊')}${link('https://www.sciencedirect.com/journal/remote-sensing-of-environment/about/call-for-papers','RSE 专刊')}
+    </section>`;
+}
+
 function render(){
+  if(accounts)$('#refresh').title=view==='news'?'刷新前沿资讯':'重新获取团队论文目录';
   const discover=['saved','feed'].includes(view);
-  const raw=scope(), total={saved:db.papers.filter(marked).length,drafts:currentDrafts().length,archive:db.articles.length};
+  const raw=view==='news'?[]:scope(), total={saved:db.papers.filter(marked).length,drafts:currentDrafts().length,archive:db.articles.length};
   const tracks=unique(db.papers.map(p=>p.trackName)).sort((a,b)=>db.papers.filter(p=>p.trackName===b).length-db.papers.filter(p=>p.trackName===a).length);
   const short = n=>({'Nature Communications · 地理':'Nat. Commun. · 地理','Nature Climate Change':'Nat. Clim. Change','Nature Human Behaviour':'Nat. Hum. Behav.','Nature / Nature Geoscience · 地理':'Nature / Nat. Geosci.'}[n] || n);
   $('#q').placeholder=discover?'搜索论文、作者、关键词…':'搜索推文标题、摘要…';
-  $('#rail').innerHTML=`<nav>${Object.entries(views).map(([k,[label,icon]])=>btn('nav',label+(k==='feed'?'':'<small>'+total[k]+'</small>'),icon,k,view===k?'active':'')).join('')}</nav>
+  $('#rail').innerHTML=`<nav>${Object.entries(views).map(([k,[label,icon]])=>btn('nav',label+(k==='feed'||k==='news'?'':'<small>'+total[k]+'</small>'),icon,k,view===k?'active':'')).join('')}</nav>
   ${discover?`<div class="tracks"><h3>研究方向</h3>${['',...tracks].map((t,i)=>{
     const num=t?raw.filter(p=>p.trackName===t).length:raw.length;
     return btn('track',`<i class="dot d${i}"></i><span>${esc(short(t)||'全部方向')}</span><small>${num}</small>`,'',t,t===filter.track?'chosen':'',t||'全部方向')
   }).join('')}</div>`:''}
   <footer>${accounts?.user?.role==='admin'?btn('users','用户管理','users','','','进入用户管理台'):''}
   ${btn('settings','工作台设置','gear')}${shared?btn('lock','锁定工作台','archive'):''}<div class="sync"><i></i>${hosted?'团队工作台':db.settings.catalogSource==='pages'?'本机 · 团队论文库':'本地工作台'}</div></footer>`;
+  if(view==='news'){
+    observePictures.disconnect();
+    return paintNews();
+  }
   const items=raw.filter(p=>(!filter.track||p.trackName===filter.track) && (!filter.code||p.code_url) && (!filter.source||p.sources?.includes(filter.source)) );
   const shown=items.filter(p=>!filter.kind||filter.kind===p.kind);
   if(filter.order==='read')shown.sort((a,b)=>b.date.localeCompare(a.date)||Number(b.kind==='deep')-Number(a.kind==='deep')||b.score-a.score);
@@ -474,7 +540,7 @@ function preview(data){
   $('#live-title').textContent=data.draft.title||'未命名推文';
   $('#live-author').textContent=data.draft.author;
   $('#live-body').innerHTML=data.html;
-  $('#checks').textContent=data.warnings.join(' · ')||'格式检查已通过，请核对论文原文';
+  $('#checks').textContent=data.warnings.join(' · ')||(draft.template==='news'?'文末自动附来源，请复核原公告与时效':'格式检查已通过，请核对论文原文');
   $('#checks').classList.toggle('warn',!!data.warnings.length);
   $('#send').disabled=!!data.draft.submitted;
   if(data.draft.submitted)$('#send').textContent='已提交微信';
@@ -530,7 +596,7 @@ function openEditor(data){
       <div>${btn('copy','','copy','summary','square','复制摘要')}<small id="len"></small></div></div>
       <div class="tools">
         ${btn('bold','<b>B</b>','','','','加粗所选文本')}${btn('heading','H2','','','','插入章节标题')}${btn('media','素材','pic')}${hosted?'':btn('pdf','导入 PDF','upload')}
-        <div class="spacer"></div>${draft.papers.length<=1?btn('ai','AI 起草','spark','','write'):''}
+        <div class="spacer"></div>${draft.template!=='news'&&draft.papers.length<=1?btn('ai','AI 起草','spark','','write'):''}
       </div>
       <div id="writing-job" hidden></div>
       <textarea id="body" data-field="body" spellcheck="false" aria-label="推文正文" placeholder="在这里写正文，使用 **文字** 加粗，## 1 标题 添加章节。"></textarea>
@@ -545,7 +611,7 @@ function openEditor(data){
       <div id="checks"></div>
     </section>
   </div>
-  <div class="sourcebar">${src.map(p=>link(p.url,esc(paperTitle(p)))).join('')}</div>`;
+  <div class="sourcebar">${draft.template==='news'?link(draft.sourceUrl,'核对原公告'):''}${src.map(p=>link(p.url,esc(paperTitle(p)))).join('')}</div>`;
   for(const el of document.querySelectorAll('[data-field]'))el.value=draft[el.dataset.field]||'';
   updateCounts();preview(data);themeState();
   if(accounts&&src.length===1)showPdf($('#editor .sourcebar'),src[0]);
@@ -771,9 +837,9 @@ function checks(submit=false){
 async function act(action,id){
   if(accounts?.leaving)return;
   if(accounts&&(!accounts.user||accounts.user.mustChange)&&!['logout','dismiss'].includes(action))return;
-  if(reader()&&(!['account','password','logout','settings','dismiss','nav','refresh','clear','filter','applyfilter','resetfilter',
+  if(reader()&&(!['news-group','account','password','logout','settings','dismiss','nav','refresh','clear','filter','applyfilter','resetfilter',
     'day','kind','track','more','details','enlarge','closezoom','mark'].includes(action)
-    ||(action==='nav'&&!['feed','saved'].includes(id))))return toast('读者账号只能阅读、搜索和收藏论文。',true);
+    ||(action==='nav'&&!['feed','saved','news'].includes(id))))return toast('读者账号只能阅读、搜索和收藏论文。',true);
   if(draft && !['dismiss','copy','bold','heading','theme'].includes(action))await save();
   switch(action){
     case 'account':return accounts?.profile();
@@ -783,7 +849,20 @@ async function act(action,id){
       return accounts?.manage(action,id);
     case 'dismiss':popup.close();return;
     case 'nav':return navigate(id);
+    case 'news-group':filter.kind=id;limit=20;return render();
+    case 'news-sync':{
+      const result=await api('news-refresh');
+      toast(result.started?'采集已启动':'正在采集或距上次启动不足 5 分钟');
+      return loadNews();
+    }
+    case 'news-edit':{
+      const item=bulletin.items.find(x=>x.id===id);
+      const result=await api('news-draft',{id,version:item.version});
+      if(view==='news')openEditor(result);
+      return;
+    }
     case 'refresh': {
+      if(view==='news')return loadNews();
       const old=latest;await busy('正在同步论文库…',()=>refresh(false,true));
       if(old!==latest&&filter.day===old){filter.day=latest;render()}
       if(!db.settings.catalogNotice)toast('已刷新 · 共 '+db.papers.length+' 篇论文');return;
