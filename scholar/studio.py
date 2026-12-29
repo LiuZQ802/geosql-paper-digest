@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import requests
+import yaml
 from cryptography.exceptions import InvalidTag
 
 from . import studio_publish, vault
@@ -36,6 +37,11 @@ FIELDS = ("title", "summary", "body", "notes", "cover", "author", "sourceUrl", "
 MIB = 1 << 20
 CATALOG_URL = "https://liuzq802.github.io/geosql-paper-digest/studio/catalog.json"
 CATALOG_LIMIT = 64 * MIB
+
+
+def track_names():
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf8"))
+    return [t["name"] for t in [cfg.get("main_track", {}), *cfg.get("tracks", [])] if t.get("name")]
 
 
 def download_catalog(url=CATALOG_URL):
@@ -201,7 +207,7 @@ class Workspace:
         engines = {"team": writer.available(), "personalApi": writer.personal_available(),
                    "codex": codex.available()}
         return {"papers": list(self.papers.values()), "articles": old, "drafts": drafts,
-                "settings": {**engines, "teamModels": writer.team_models(),
+                "settings": {**engines, "trackNames": track_names(), "teamModels": writer.team_models(),
                              "ai": any(engines.values()), "wechat": wechat.configured(),
                              "catalogSource": source, "catalogNotice": notice,
                              "defaultCover": bool(os.getenv("WECHAT_THUMB_MEDIA_ID")),
