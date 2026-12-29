@@ -29,7 +29,7 @@ from . import wechat_layout as layout
 from . import wechat_library as library
 from . import wechat_writer as writer
 from .paper_images import Pictures, image_type
-from .util import ROOT
+from .util import ROOT, display_tracks
 
 STATIC = ROOT / "studio"
 FILES = {"studio.js", "studio.css", "art.js", "mark.svg"}
@@ -41,7 +41,7 @@ CATALOG_LIMIT = 64 * MIB
 
 def track_names():
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf8"))
-    return [t["name"] for t in [cfg.get("main_track", {}), *cfg.get("tracks", [])] if t.get("name")]
+    return [t["name"] for t in display_tracks(cfg)]
 
 
 def download_catalog(url=CATALOG_URL):
