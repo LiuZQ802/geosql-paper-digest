@@ -225,6 +225,9 @@ function scope(){
   return db.papers.filter(p=>(view!=='saved'||marked(p)) && (!filter.day||p.date===filter.day) && match(p,q));
 }
 let bulletin=null, newsTimer, newsSeq=0;
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&view==='news'&&!draft&&accounts?.user)loadNews();
+});
 async function loadNews(){
   clearTimeout(newsTimer);
   const seq=++newsSeq;
@@ -233,7 +236,7 @@ async function loadNews(){
     if(seq!==newsSeq||view!=='news')return;
     bulletin=data;
     paintNews();
-    newsTimer=setTimeout(()=>{if(view==='news'&&!draft)loadNews()},data.running?8000:60000);
+    newsTimer=setTimeout(()=>{if(view==='news'&&!draft&&!document.hidden)loadNews()},data.running?8000:60000);
   }catch(e){
     if(view==='news')$('#feed').innerHTML='<div class="empty">'+esc(e.message)+btn('refresh','重试','refresh')+'</div>';
   }
@@ -248,17 +251,21 @@ function paintNews(){
     return loadNews();
   }
   const {sources,items,running}=bulletin, q=$('#q').value.trim().toLowerCase();
-  const categories=['全部','专刊征稿','会议截止','学术会议','厂商动态','院士与基金','期刊评价','政策与标准','领域动态','待核对','往期'];
+  const categories=['全部','专刊征稿','会议截止','学术会议','奖项动态','厂商动态','院士与基金','期刊评价','政策与标准','领域动态','待核对','往期'];
   const group=filter.kind||'全部';
-  const sort=filter.newsSort||'published';
-  const rows=items.filter(x=>(!filter.source||x.site===filter.source)&&(group==='往期'?x.old:!x.old&&(group==='待核对'?x.blocked:group==='全部'||x.kind===group))
-    &&[x.title,x.note,x.date,x.publishedAt,sources[x.site].name].join(' ').toLowerCase().includes(q));
+  const journal=group==='专刊征稿', meeting=['会议截止','学术会议'].includes(group);
+  const sort=filter.newsSort||(meeting?'due':'published');
+  const scope=filter.newsScope||'';
+  const matches=x=>!scope||(scope==='gis'?!x.ccf:scope==='ei'?x.ei:scope==='ccf'?x.ccf:x.ccf===scope||x.stage===scope);
+  const rows=items.filter(x=>(!filter.source||x.site===filter.source)&&matches(x)
+    &&(group==='往期'?x.old:!x.old&&(group==='待核对'?x.blocked:group==='全部'||x.kind===group))
+    &&[x.title,x.lead,x.note,x.date,x.publishedAt,sources[x.site].name,x.area,x.ccf?'CCF '+x.ccf:'',x.stage,x.ei?'EI':''].join(' ').toLowerCase().includes(q));
   const published=x=>x.publishedAt||'';
-  const compare=(a,b)=>sort==='seen'?b.seen.localeCompare(a.seen):
-    sort==='due'?(a.date||'9999').localeCompare(b.date||'9999'):published(b).localeCompare(published(a));
+  const compare=(a,b)=>sort==='change'?(b.changedAt||b.seen).localeCompare(a.changedAt||a.seen):sort==='seen'?b.seen.localeCompare(a.seen):
+    sort==='due'?(a.dueAt||a.date||'9999').localeCompare(b.dueAt||b.date||'9999'):published(b).localeCompare(published(a));
   rows.sort((a,b)=>compare(a,b)||Number(!!a.blocked)-Number(!!b.blocked)||b.seen.localeCompare(a.seen));
   const ordering='<select id="news-sort" aria-label="资讯排序">'+
-    [['published','最早发布时间 · 由新到旧'],['seen','最近发现'],['due','事项日期 · 由近到远']].map(([key,label])=>
+    [['published','最早发布时间 · 由新到旧'],['seen','最近发现'],['change','最近新增或变更'],['due','事项日期 · 由近到远']].map(([key,label])=>
       '<option value="'+key+'" '+(key===sort?'selected':'')+'>'+label+'</option>').join('')+'</select>';
   const publishTime=x=>{
     if(!x.publishedAt)return '<span>首发时间待核实</span>';
@@ -266,13 +273,19 @@ function paintNews(){
     return link(x.publicationUrl,'最早发布 '+esc(label));
   };
   $('#heading').innerHTML+='<span class="counter">'+rows.length+'</span><div class="spacer"></div>'+
-    (running?'<small>正在核对官网…</small>':accounts.user.role==='admin'?btn('news-sync','立即采集','refresh','','border'):'');
+    (running?'<small>正在核对官网…</small>':accounts.user.role==='admin'?btn('news-sync','检查到期来源','refresh','','border'):'');
   $('#filters').hidden=false;
-  const picker='<select id="news-site" aria-label="筛选资讯来源"><option value="">全部来源</option>'+
-    Object.entries(sources).map(([k,s])=>'<option value="'+esc(k)+'" '+(filter.source===k?'selected':'')+'>'+esc(s.name)+(s.error?' · 暂不可用':'')+'</option>').join('')+'</select>';
-  $('#filters').innerHTML='<div class="news-tabs">'+picker+ordering+categories.map(c=>btn('news-group',c,'',c,c===group?'chosen':'')).join('')+'</div>';
+  const sites=Object.entries(sources).filter(([k,s])=>!journal||s.group==='期刊'||items.some(x=>x.site===k&&x.kind===group));
+  const picker='<select id="news-site" aria-label="'+(journal?'筛选期刊':'筛选资讯来源')+'"><option value="">'+(journal?'全部期刊':'全部来源')+'</option>'+
+    sites.map(([k,s])=>'<option value="'+esc(k)+'" '+(filter.source===k?'selected':'')+'>'+esc(s.name)+(s.error?' · 暂不可用':journal?' · '+items.filter(x=>x.site===k&&!x.old&&x.kind===group).length:'')+'</option>').join('')+'</select>';
+  const scopes=meeting?[['','所有会议'],['gis','GIS / 遥感专题源'],['ei','EI 投稿计划'],...(group==='会议截止'?[['ccf','CCF 全部'],['A','CCF A'],['B','CCF B'],['C','CCF C']]:[])]:
+    group==='奖项动态'?[['','全部阶段'],...['结果公布','公示或初评','申报或通知'].map(x=>[x,x])]:[];
+  const selector=scopes.length?'<select id="news-scope" aria-label="会议类型或奖项阶段">'+scopes.map(([k,v])=>'<option value="'+k+'" '+(k===scope?'selected':'')+'>'+v+'</option>').join('')+'</select>':'';
+  $('#filters').innerHTML='<div class="news-tabs">'+categories.map(c=>btn('news-group',c,'',c,c===group?'chosen':'')).join('')+
+    '<div class="news-filters">'+selector+picker+ordering+'</div></div>';
   $('#feed').innerHTML=rows.slice(0,limit).map(x=>`<article class="post panel bulletin">
-    <div class="meta"><span class="deep">${esc(x.kind)}</span>${esc(sources[x.site].name)}
+    <div class="meta"><span class="deep">${esc(x.kind)}</span>
+      ${x.ccf?'<b>CCF '+esc(x.ccf)+' · '+esc(x.area)+'</b>':x.ei?'<b class="caution">拟提交 EI · 未核实收录</b>':x.stage?'<b>'+esc(x.stage)+'</b>':''}${esc(sources[x.site].name)}
     <time>${x.label==='发布'?(x.date===x.publishedAt?.slice(0,10)?'':esc('来源标注 '+x.date)):esc(x.label+' '+x.date)}</time></div>
     <h2>${esc(x.title)}</h2>
     <div class="news-origin">${publishTime(x)}</div>
@@ -280,10 +293,10 @@ function paintNews(){
     <p>${esc(x.lead)}</p>
     ${x.detail?'<p>'+esc(x.note)+'</p>':''}
     ${!x.detail&&x.note?'<details><summary>查看要点</summary><p>'+esc(x.note)+'</p></details>':''}
-    ${x.change?'<strong>'+esc(x.change)+'</strong>':''}
+    ${x.change?'<strong>'+esc(x.change+(x.changedAt?' · '+x.changedAt.slice(0,16).replace('T',' '):''))+'</strong>':''}
     <div class="bottom">
       <span class="${x.blocked?'caution':'verified'}">${esc(x.blocked||(x.verified?'官网双页一致':x.detail?'已匹配通知原文':'官网单页'))}</span>
-      ${x.links.map((u,n)=>link(u,n?(['jstars','GRSM'].includes(x.site)?'征稿 PDF':'对照页'):x.label==='索引'?'查看线索':'查看原文')).join('')}
+      ${x.links.map((u,n)=>link(u,x.ccf?(n?'CCFDDL':'会议官网'):n?(['jstars','GRSM'].includes(x.site)?'征稿 PDF':'对照页'):x.label==='索引'?'查看线索':'查看原文')).join('')}
       <div class="spacer"></div>
       ${!reader()&&x.article?btn('news-edit','编辑快讯','pen',x.id,'write'):''}
     </div></article>`).join('')+(rows.length>limit?btn('more','加载更多','down','','more'):'')||
@@ -291,7 +304,7 @@ function paintNews(){
   const list=Object.values(sources);
   const stamp=v=>v?esc(v.slice(5,16).replace('T',' ')):'—';
   $('#quick').innerHTML=`<section class="panel news-health"><h2>${ico('compass')}来源监测 · ${list.filter(s=>!s.error).length}/${list.length}</h2>
-    <p>上次检查 ${stamp(list.map(s=>s.attempted).sort().pop())} · 北京时间<br>订阅源每 5 分钟，公告每 10 分钟，出版社专题页和检索线索每 30 分钟检查。失败后延长重试间隔。</p>
+    <p>上次检查 ${stamp(list.map(s=>s.attempted).sort().pop())} · 北京时间<br>订阅源每 5 分钟，常规公告每 10 分钟，出版社专题每 30 分钟，CCFDDL 等每小时检查。受限时暂停同站请求。</p>
     ${unique(list.map(s=>s.group)).map(g=>{
       const groupRows=list.filter(s=>s.group===g);
       return `<details><summary>${esc(g)}<span>${groupRows.filter(s=>!s.error).length} / ${groupRows.length} 正常</span></summary>
@@ -301,6 +314,7 @@ function paintNews(){
         </details>`;
     }).join('')}
     <p>最早发布取已核实的官方记录，点击时间可查原文。只有日期时沿用原站日期。无法核实的排在发布时间排序末尾。双页核对来自同一主办方。过期事项、发布超过 30 天的通知归入往期。</p>
+    <p>计算机会议数据来自 ${link('https://github.com/ccfddl/ccf-deadlines/','CCFDDL 社区')}，截止时间以主办方为准。拟提交 EI 不代表已收录。</p>
     <p>IJGI、Remote Sensing 检查前 3 页。检索线索仅供核对。</p>
     <p>院士、基金公告需核对学科和阶段。期刊评价以各发布机构口径为准。</p>
     ${link('https://las.cas.cn/news/tzgg/202603/t20260327_8178738.html','中科院期刊分区表停更声明')}
@@ -873,10 +887,10 @@ async function act(action,id){
       return accounts?.manage(action,id);
     case 'dismiss':popup.close();return;
     case 'nav':return navigate(id);
-    case 'news-group':filter.kind=id;limit=20;return render();
+    case 'news-group':Object.assign(filter,{kind:id,source:'',newsScope:'',newsSort:''});limit=20;return render();
     case 'news-sync':{
       const result=await api('news-refresh');
-      toast(result.started?'采集已启动':'正在采集或距上次启动不足 5 分钟');
+      toast(result.started?'采集已启动':'当前无到期来源、正在采集或处于冷却期');
       return loadNews();
     }
     case 'news-edit':{
@@ -1043,8 +1057,9 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
   const t=e.target;
+  if(t.id==='news-scope'){filter.newsScope=t.value;filter.source='';limit=20;render();return;}
   if(t.id==='news-sort'){filter.newsSort=t.value;limit=20;render();return;}
-  if(t.id==='news-site'){filter.source=t.value;limit=20;render();return;}
+  if(t.id==='news-site'){filter.source=t.value;filter.newsScope='';limit=20;render();return;}
   if(t.id==='day'||t.id==='order'){filter[t.id]=t.value;limit=20;render();}
   if(t.name==='pick'){
     if(t.type==='radio')picked.clear();

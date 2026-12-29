@@ -399,3 +399,8 @@ body:has(#admin:not([hidden])) :is(#bar,#workspace,#editor) {display:none}
 .news-origin a{display:inline-flex;color:#1e56a3;align-items:center;gap:5px}
 .news-origin .ico{width:14px;height:14px}
 .news-tabs #news-sort{max-width:215px}
+
+.news-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%;margin-top:5px}
+.news-filters select{flex:1 1 145px;min-width:0}
+.news-health p a{display:inline-flex}
+.bulletin .meta b{font-weight:600}

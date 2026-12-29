@@ -8,6 +8,8 @@ from xml.etree import ElementTree
 
 from bs4 import BeautifulSoup
 
+from .frontier_events import AWARDS
+
 ZONE = timezone(timedelta(hours=8))
 JOURNALS = {
     **{code: (code + " · 专刊", f"https://www.sciencedirect.com/journal/{slug}/about/call-for-papers")
@@ -231,7 +233,7 @@ def read(key, raw, add):
             raise ValueError
         for a in anchors:
             title = text(a)
-            if "拟推荐" in title or not re.fullmatch(r"/detail/\d+\.html", a["href"]) or not re.search("会议|年会|论坛|征文|研讨会|征稿|大会", title):
+            if "拟推荐" in title or not re.fullmatch(r"/detail/\d+\.html", a["href"]) or not (re.search("会议|年会|论坛|征文|研讨会|征稿|大会", title) or AWARDS.search(title)):
                 continue
             stamp = re.search(DATE, text(a.parent.parent))[0]
             add(a["href"], "专刊征稿" if "专刊" in title else "学术会议", title,
@@ -291,6 +293,8 @@ def read(key, raw, add):
             kind = "领域动态"
             if re.search(TALENT, title):
                 kind = "院士与基金"
+            elif AWARDS.search(title):
+                kind = "奖项动态"
             elif re.search("分区表|期刊分区|期刊评价|期刊引证|JCR", title, re.I):
                 kind = "期刊评价"
             elif re.search("专刊征稿|专辑征稿|专题征稿", title):

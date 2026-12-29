@@ -11,10 +11,11 @@ from urllib.parse import urljoin, urlsplit
 import requests
 from bs4 import BeautifulSoup
 
-from . import frontier_sources as extra
+from . import frontier_sources as extra, frontier_events as events
+from .frontier_http import PublicHTTP
 
 SITES = {
-    **extra.SITES,
+    **extra.SITES, **events.SITES,
     "jstars": ("IEEE GRSS · JSTARS 专刊", "https://www.grss-ieee.org/publications/call-for-papers/jstars-special-issues/"),
     "gis": ("地球信息科学学报", "https://www.dqxxkx.cn/CN/column/column49.shtml"),
     "igarss": ("IGARSS 2027 · 重要日期", "https://2027.ieeeigarss.org/important_dates.php"),
@@ -48,27 +49,13 @@ def digest(value):
 
 
 def interval(key):
+    if key == "ccfddl":
+        return 60
+    if key in ("rstsm", "rsde", "iocgm", "gsaw"):
+        return 60
     if key in extra.FEEDS:
         return 5
     return 30 if key in extra.JOURNALS or key in extra.SEARCH else 10
-
-
-def fetch(key):
-    return download(SITES[key][1])
-
-
-def download(url):
-    with requests.get(url, timeout=(5, 10), stream=True, allow_redirects=False,
-                      headers={"User-Agent": "GeoBrief/1.0 (academic bulletin monitor)"}) as r:
-        if r.status_code != 200:
-            raise ValueError("HTTP " + str(r.status_code))
-        buf = bytearray()
-        start = time.monotonic()
-        for part in r.iter_content(65536):
-            buf.extend(part)
-            if len(buf) > 5_000_000 or time.monotonic() - start > 25:
-                raise ValueError("下载超限")
-        return bytes(buf)
 
 
 def text(node):
@@ -148,13 +135,22 @@ def parse(key, raw):
         uid = digest([key, identity])
         item = dict(id=uid, site=key, kind=kind, title=title, lead=lead, note=note,
                     date=when, label=label, links=links, **meta)
+        if kind != "院士与基金" and (kind == "奖项动态" or events.AWARDS.search(title)):
+            item.update(kind="奖项动态", stage=events.award_stage(title))
+            if item["stage"] == "公示或初评":
+                item["note"] = "当前为公示或初评阶段，最终名单请以正式公告为准。"
         precise = item.pop("publishedAt", "")
-        if label == "发布" and key not in ("baidulog", "amap2", "tencent"):
+        if (precise or label == "发布") and key not in ("baidulog", "amap2", "tencent"):
             record_publication(item, precise or when, links[0])
         if uid in rows and rows[uid] != item:
             raise ValueError("同一事项存在多个版本")
         rows[uid] = item
 
+    if key in events.SITES:
+        events.read(key, raw, add)
+        if not rows:
+            raise ValueError("页面结构待核对")
+        return list(rows.values())
     if key in extra.SITES:
         extra.read(key, raw, add)
         if not rows and (key in extra.JOURNALS or key in ("cpgis", "gsc2", "baidulog", "amap2", "ganos", "yg")):
@@ -295,16 +291,16 @@ def detail(row, raw):
     return extra.cutoff_rows("\n".join(text(x) for x in soup.select("p,tr")))
 
 
-def check(key, loader):
+def check(key, loader, download=None):
     try:
-        raw = loader(key)
+        raw = loader(key) if loader else download(SITES[key][1])
         rows = parse(key, raw)
         partial = False
         if key in ("cpgis", "igugis", "policy"):
             soup = BeautifulSoup(raw, "html.parser")
             for row in rows:
                 publication_metadata(row, soup)
-        if key == "cpgis" and loader is fetch:
+        if key == "cpgis" and not loader:
             homepage = "https://www.cpgis.org/"
             try:
                 soup = BeautifulSoup(download(homepage), "html.parser")
@@ -316,7 +312,7 @@ def check(key, loader):
                                 record_publication(row, match[1], homepage)
             except (ValueError, requests.RequestException):
                 pass
-        if loader is fetch and key in ("IJGI", "RS"):
+        if not loader and key in ("IJGI", "RS"):
             # Limit pagination and construct URLs only from our known publisher hosts.
             indexed = {r["id"]: r for r in rows}
             for page in (2, 3):
@@ -331,7 +327,7 @@ def check(key, loader):
                     partial = True
                     break
             rows = list(indexed.values())
-        if loader is fetch and key in ("cagis", "cagis2", "csgpc", "gsc2", "csnotice"):
+        if not loader and key in ("cagis", "cagis2", "csgpc", "gsc2", "csnotice"):
             for row in rows[:6]:
                 if row["kind"] not in ("政策与标准", "学术会议") or row["date"] < (
                         datetime.now(ZONE) - timedelta(days=30)).date().isoformat():
@@ -352,7 +348,7 @@ def check(key, loader):
                     row["detailError"] = True
         return dict(rows=rows, checked=now(), error="", partial=partial)
     except Exception as e:
-        error = str(e) if isinstance(e, ValueError) and str(e).startswith(("HTTP ", "专刊", "日期", "同一")) else (
+        error = str(e) if isinstance(e, ValueError) and str(e).startswith(("HTTP ", "专刊", "日期", "同一", "同站")) else (
             "连接失败" if isinstance(e, requests.RequestException) else "页面结构或日期待核对")
         return dict(error=error)
 
@@ -367,11 +363,12 @@ class Frontier:
                 for row in source.get("rows", []):
                     if row["label"] == "发布" and key not in ("baidulog", "amap2", "tencent"):
                         record_publication(row, row["date"], row["links"][0])
+        self.http = PublicHTTP(home / "frontier-http")
         self.lock = threading.Lock()
         self.last = -600
 
     def start(self, automatic=False):
-        if automatic and all(self.data.get(k, {}).get("next", "") > now() for k in SITES):
+        if all(self.data.get(k, {}).get("next", "") > now() for k in SITES):
             return False
         if not self.lock.acquire(False):
             return False
@@ -399,11 +396,9 @@ class Frontier:
                 time.sleep(30)
         threading.Thread(target=loop, daemon=True).start()
 
-    def refresh(self, loader=fetch, automatic=False):
+    def refresh(self, loader=None, automatic=False):
         stamp = now()
-        due = [k for k in SITES if not automatic or self.data.get(k, {}).get("next", "") <= stamp]
-        if set(due).intersection({"igarss", "policy"}):
-            due = list(dict.fromkeys([*due, "igarss", "policy"]))
+        due = [k for k in SITES if (loader and not automatic) or self.data.get(k, {}).get("next", "") <= stamp]
         if not due:
             return
         # Avoid hammering restricted publisher hosts. A single worker per host.
@@ -412,15 +407,8 @@ class Frontier:
             groups.setdefault(urlsplit(SITES[key][1]).netloc, []).append(key)
 
         def batch(keys):
-            results = {}
-            blocked = False
-            for key in keys:
-                if blocked:
-                    results[key] = dict(error="同站限流，暂缓")
-                    continue
-                results[key] = check(key, loader)
-                blocked = results[key]["error"] == "HTTP 429"
-            return results
+            keys.sort(key=lambda k: (bool(self.data.get(k, {}).get("error")), interval(k)))
+            return {k: check(k, loader, self.http.get) for k in keys}
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = {k: v for group in pool.map(batch, groups.values()) for k, v in group.items()}
@@ -448,6 +436,10 @@ class Frontier:
             failures = old.get("failures", 0) + 1 if result["error"] else 0
             delay = min(360, interval(k) * 2 ** min(failures, 5))
             retry = datetime.now(ZONE) + timedelta(minutes=delay)
+            if not loader:
+                paused = self.http.cooldown(SITES[k][1])
+                if paused > retry.timestamp():
+                    retry = datetime.fromtimestamp(paused, ZONE)
             data[k] = dict(result, attempted=stamp, failures=failures, next=retry.isoformat(timespec="seconds"))
         for key in set(results) | ({"jstars"} if "grssnews" in results and "jstars" in data else set()):
             source = data[key] = dict(data[key])
@@ -474,6 +466,7 @@ class Frontier:
         data = self.data
         sources, items = {}, []
         today = now()[:10]
+        included = set()
         matched = {row.get("publicationUrl") for row in data.get("jstars", {}).get("rows", [])}
         for k, (name, url) in SITES.items():
             result = data.get(k, {})
@@ -484,6 +477,8 @@ class Frontier:
             group = ("检索线索" if k in extra.SEARCH else "期刊" if k in extra.JOURNALS or k in ("gis","jstars","yg","grssnews") else
                      "厂商" if k in extra.REPOS or k in ("baidulog","google3","amap2","ganos") else
                      "评价与人才" if k in ("cas3","cae2","igs","air","air2","nsfc3","las","clarpress") else "会议与行业")
+            if k == "ccfddl":
+                url = "https://ccfddl.github.io/"
             sources[k] = dict(name=name, url=url, checked=checked, error=status, group=group,
                               partial=result.get("partial", False),
                               count=len(result.get("rows", [])), minutes=interval(k),
@@ -499,6 +494,16 @@ class Frontier:
                 item = dict(row, old=old, blocked=blocked, checked=checked)
                 if k in ("baidulog", "amap2", "tencent"):
                     item["label"] = "提交" if k == "tencent" else "日志"
+                if item["kind"] in ("领域动态", "政策与标准", "学术会议") and events.AWARDS.search(item["title"]):
+                    item.update(kind="奖项动态", stage=events.award_stage(item["title"]))
+                if item.get("dueAt"):
+                    item["old"] = item["dueAt"] < now()
+                if item["kind"] == "奖项动态" and len(item["links"]) == 1 and item["links"][0] != url:
+                    if item["links"][0] in included:
+                        continue
+                    included.add(item["links"][0])
+                if k == "ccfddl":
+                    item["links"] = [row["official"], url]
                 items.append(item)
         main = [i for i in items if i.get("main")]
         for i in main:
