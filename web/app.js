@@ -369,7 +369,9 @@ function renderTracks() {
   $("#tracks").innerHTML = items.map((t) => {
     const on = state.track === t.id;
     const dot = t.id === "all" ? "" : `<i class="sw" style="--c:${trackColor(t.id)}"></i>`;
-    return `<button data-track="${esc(t.id)}" aria-pressed="${on}" class="${on ? "on" : ""}">${dot}<span>${esc(t.name)}</span><small>${total(t.id)}</small></button>`;
+    const label = ({geoparsing:"文本地名提取与定位", nathumbehav:"Nat. Hum. Behav.", nclimate:"Nat. Clim. Change",
+                    ncomms_geo:"Nat. Commun. · 地理", nature_geo:"Nature / Nat. Geosci."})[t.id] || t.name;
+    return `<button data-track="${esc(t.id)}" title="${esc(t.name)}" aria-label="${esc(t.name)}" aria-pressed="${on}" class="${on ? "on" : ""}">${dot}<span>${esc(label)}</span><small>${total(t.id)}</small></button>`;
   }).join("");
   $("#tracks").hidden = state.view !== "feed";
 }
