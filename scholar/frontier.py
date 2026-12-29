@@ -84,6 +84,53 @@ def date(value):
     raise ValueError("日期待核对")
 
 
+
+def record_publication(row, value, url):
+    """Earliest documented date, preferring exact times within the same day."""
+    if not value:
+        return
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return
+    stamp = (parsed.astimezone(ZONE).isoformat(timespec="seconds") if parsed.tzinfo
+             else parsed.date().isoformat())
+    if stamp > now():
+        return
+    old = row.get("publishedAt", "")
+    def order(v):
+        return v[:10], v[11:] or "99"
+    if not old or order(stamp) < order(old):
+        row.update(publishedAt=stamp, publicationUrl=url)
+
+
+def publication_metadata(row, soup):
+    for tag in soup.select('meta[property="article:published_time"],meta[itemprop="datePublished"],'
+                           'meta[name="citation_publication_date"],time[itemprop="datePublished"]'):
+        record_publication(row, tag.get("content") or tag.get("datetime"), row["links"][0])
+    for script in soup.select('script[type="application/ld+json"]'):
+        try:
+            obj = json.loads(script.string or "")
+        except ValueError:
+            continue
+        nodes = obj if isinstance(obj, list) else obj.get("@graph", [obj]) if isinstance(obj, dict) else []
+        for node in nodes if isinstance(nodes, list) else []:
+            if isinstance(node, dict) and node.get("@type") in ("Article", "NewsArticle", "BlogPosting"):
+                record_publication(row, str(node.get("datePublished", "")), row["links"][0])
+
+
+def publication_index(rows, data):
+    # The GRSS feed lists individual calls, while the journal page lists their deadlines.
+    def topic(value):
+        return re.sub(r"[\W_]+", "", value.casefold().removeprefix("special issue on").removeprefix("jstars 专刊｜"))
+    calls = {topic(r["title"]): r for r in data.get("grssnews", {}).get("rows", [])
+             if "/jstars-special-issues/" in r["links"][0]}
+    for row in rows:
+        announcement = calls.get(topic(row["title"]))
+        if announcement:
+            record_publication(row, announcement.get("publishedAt") or announcement["date"], announcement["links"][0])
+
+
 def parse(key, raw):
     name, url = SITES[key]
     rows = {}
@@ -101,6 +148,9 @@ def parse(key, raw):
         uid = digest([key, identity])
         item = dict(id=uid, site=key, kind=kind, title=title, lead=lead, note=note,
                     date=when, label=label, links=links, **meta)
+        precise = item.pop("publishedAt", "")
+        if label == "发布" and key not in ("baidulog", "amap2", "tencent"):
+            record_publication(item, precise or when, links[0])
         if uid in rows and rows[uid] != item:
             raise ValueError("同一事项存在多个版本")
         rows[uid] = item
@@ -227,6 +277,7 @@ def detail(row, raw):
     heading = text(soup) if row["site"] == "gsc2" else text(soup.title) if soup.title else ""
     if "".join(row["title"].split()) not in "".join(heading.split()):
         raise ValueError("标题不符")
+    publication_metadata(row, soup)
     body = "".join("".join(text(p).split()) for p in soup.select("p"))
     meeting = re.search(r"定于(\d{4})年(\d{1,2})月(\d{1,2})(?:[-—至]\d{1,2})?日在([^，。]{2,20})召开", body)
     feedback = re.search(r"于(\d{4})年(\d{1,2})月(\d{1,2})日前反馈", body)
@@ -249,6 +300,22 @@ def check(key, loader):
         raw = loader(key)
         rows = parse(key, raw)
         partial = False
+        if key in ("cpgis", "igugis", "policy"):
+            soup = BeautifulSoup(raw, "html.parser")
+            for row in rows:
+                publication_metadata(row, soup)
+        if key == "cpgis" and loader is fetch:
+            homepage = "https://www.cpgis.org/"
+            try:
+                soup = BeautifulSoup(download(homepage), "html.parser")
+                for a in soup.select('a[href]'):
+                    if urljoin(homepage, a["href"]) == SITES[key][1] and "Geoinformatics 2027" in text(a):
+                        match = re.match(r"^(20\d\d-\d\d-\d\d)\b", text(a.parent.parent).removeprefix(text(a)).strip())
+                        if match:
+                            for row in rows:
+                                record_publication(row, match[1], homepage)
+            except (ValueError, requests.RequestException):
+                pass
         if loader is fetch and key in ("IJGI", "RS"):
             # Limit pagination and construct URLs only from our known publisher hosts.
             indexed = {r["id"]: r for r in rows}
@@ -294,6 +361,12 @@ class Frontier:
     def __init__(self, home):
         self.path = home / "frontier.json"
         self.data = json.loads(self.path.read_text("utf8")) if self.path.exists() else {}
+        for key, source in self.data.items():
+            if "publications" not in source:
+                source.pop("next", None)
+                for row in source.get("rows", []):
+                    if row["label"] == "发布" and key not in ("baidulog", "amap2", "tencent"):
+                        record_publication(row, row["date"], row["links"][0])
         self.lock = threading.Lock()
         self.last = -600
 
@@ -363,7 +436,8 @@ class Frontier:
                     if row.get("detailError") and before.get("detail"):
                         row.update(before, detailError=True)
                         continue
-                    row["version"] = digest(row)
+                    row["version"] = digest({k: v for k, v in row.items()
+                                             if k not in ("publishedAt", "publicationUrl")})
                     row["seen"] = before.get("seen", result["checked"])
                     if before and not before.get("detailError") and before["version"] != row["version"]:
                         row["changedAt"] = result["checked"]
@@ -375,6 +449,22 @@ class Frontier:
             delay = min(360, interval(k) * 2 ** min(failures, 5))
             retry = datetime.now(ZONE) + timedelta(minutes=delay)
             data[k] = dict(result, attempted=stamp, failures=failures, next=retry.isoformat(timespec="seconds"))
+        for key in set(results) | ({"jstars"} if "grssnews" in results and "jstars" in data else set()):
+            source = data[key] = dict(data[key])
+            rows = source["rows"] = [dict(row) for row in source.get("rows", [])]
+            if key == "jstars":
+                publication_index(rows, data)
+            old = self.data.get(key, {})
+            history = dict(old.get("publications", {}))
+            for row in [*old.get("rows", []), *rows]:
+                if row.get("publishedAt"):
+                    history.setdefault(row["id"], [row["publishedAt"], row["publicationUrl"]])
+            for row in rows:
+                if row["id"] in history:
+                    record_publication(row, *history[row["id"]])
+                    history.pop(row["id"])
+                    history[row["id"]] = [row["publishedAt"], row["publicationUrl"]]
+            source["publications"] = dict(list(history.items())[-2000:])
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf8")
         tmp.replace(self.path)
@@ -384,6 +474,7 @@ class Frontier:
         data = self.data
         sources, items = {}, []
         today = now()[:10]
+        matched = {row.get("publicationUrl") for row in data.get("jstars", {}).get("rows", [])}
         for k, (name, url) in SITES.items():
             result = data.get(k, {})
             status = result.get("error", "等待采集")
@@ -398,12 +489,17 @@ class Frontier:
                               count=len(result.get("rows", [])), minutes=interval(k),
                               attempted=result.get("attempted", ""), retry=result.get("next", ""))
             for row in result.get("rows", []):
+                if k == "grssnews" and row["links"][0] in matched:
+                    continue
                 old = bool(row["date"]) and (row["date"] < today if row["label"] not in ("发布", "索引") else
                        (datetime.fromisoformat(today) - datetime.fromisoformat(row["date"])).days > 30)
                 blocked = "缓存待复核" if status else "详情待核对" if row.get("detailError") else row.get("review", "")
                 if row["label"] == "发布" and row["date"] > today:
                     blocked = "发布日期待核对"
-                items.append(dict(row, old=old, blocked=blocked, checked=checked))
+                item = dict(row, old=old, blocked=blocked, checked=checked)
+                if k in ("baidulog", "amap2", "tencent"):
+                    item["label"] = "提交" if k == "tencent" else "日志"
+                items.append(item)
         main = [i for i in items if i.get("main")]
         for i in main:
             if len(main) != 2 or any(sources[x["site"]]["error"] for x in main):
@@ -418,6 +514,8 @@ class Frontier:
                 continue
             refs = [f"[{n}] {sources[item['site']]['name'] if n == 1 else ('征稿文件' if item['site'] in ('jstars', 'GRSM') else '会议官网对照页')}\n\n{url}"
                     for n, url in enumerate(item["links"], 1)]
+            if item.get("publicationUrl") and item["publicationUrl"] not in item["links"]:
+                refs.append(f"[{len(refs)+1}] 首发时间依据\n\n{item['publicationUrl']}")
             item["article"] = dict(title=item["title"] if len(item["title"]) <= 64 else item["title"][:63] + "…", summary=item["lead"][:120],
                                    body=item["lead"] + "\n\n" + item["note"], sourceUrl=item["links"][0],
                                    references="**信息来源**\n\n" + "\n\n".join(refs) +

@@ -77,3 +77,46 @@ class FrontierTest(unittest.TestCase):
         row, = parse("talentIndex", raw)
         self.assertIn("未核实", row["review"])
         self.assertFalse(parse("talentIndex", raw.replace("whu.edu.cn", "whu.edu.cn.example.com")))
+
+    def test_publication_does_not_follow_event_or_last_check(self):
+        from scholar.frontier import record_publication
+        row, = parse("cagis", '<a href="/123.html">关于召开学术年会的通知 2021-12-10</a>')
+        detail(row, """<title>关于召开学术年会的通知</title>
+          <meta property="article:published_time" content="2021-12-09T17:02:00Z">
+          <meta property="article:modified_time" content="2022-01-01">
+          <p>定于2022年1月8-9日在江苏省南京市召开</p>""")
+        self.assertEqual(row["date"], "2022-01-08")
+        self.assertEqual(row["publishedAt"], "2021-12-10T01:02:00+08:00")
+        record_publication(row, "2020-03-01", "https://example.org/first")
+        record_publication(row, "2022-03-01", "https://example.org/later")
+        self.assertEqual(row["publishedAt"], "2020-03-01")
+        self.assertEqual(row["publicationUrl"], "https://example.org/first")
+
+    def test_publication_survives_absence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            feed = Frontier(Path(tmp))
+            for uid, date in [(123, "2020-02-01"), (456, "2020-03-01"), (123, "2020-05-01")]:
+                page = f'<a href="/{uid}.html">学术年会 {date}</a>'
+                feed.refresh({"cagis":page}.__getitem__)
+            row, = Frontier(Path(tmp)).listing()["items"]
+            self.assertEqual(row["publishedAt"], "2020-02-01")
+            self.assertEqual(row["date"], "2020-05-01")
+
+    def test_journal_feed_proves_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            feed = Frontier(Path(tmp))
+            journal = """<div><div><div><h4>Special Issue on “Spatial data”</h4></div></div>
+                <a href="/cfp.pdf">Call for Papers</a>
+                Submission Date Start: 01 Jan 2098 Submission Date End: 11 Dec 2098</div>"""
+            feed.refresh({"jstars":journal}.__getitem__)
+            row, = feed.listing()["items"]
+            self.assertNotIn("publishedAt", row)
+            rss = """<rss><channel><item><title>Special Issue on “Spatial data”</title>
+              <pubDate>Mon, 18 Dec 2023 19:10:05 +0000</pubDate>
+              <link>https://www.grss-ieee.org/jstars-special-issues/spatial/</link>
+              </item></channel></rss>"""
+            feed.refresh({"jstars":journal,"grssnews":rss}.__getitem__)
+            enriched, = feed.listing()["items"]
+            self.assertEqual(enriched["publishedAt"], "2023-12-19T03:10:05+08:00")
+            self.assertEqual(enriched["version"], row["version"])
+            self.assertIn("jstars-special-issues/spatial/", enriched["article"]["references"])

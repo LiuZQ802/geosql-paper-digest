@@ -250,22 +250,33 @@ function paintNews(){
   const {sources,items,running}=bulletin, q=$('#q').value.trim().toLowerCase();
   const categories=['全部','专刊征稿','会议截止','学术会议','厂商动态','院士与基金','期刊评价','政策与标准','领域动态','待核对','往期'];
   const group=filter.kind||'全部';
+  const sort=filter.newsSort||'published';
   const rows=items.filter(x=>(!filter.source||x.site===filter.source)&&(group==='往期'?x.old:!x.old&&(group==='待核对'?x.blocked:group==='全部'||x.kind===group))
-    &&[x.title,x.note,x.date,sources[x.site].name].join(' ').toLowerCase().includes(q));
-  const rank=x=>x.changedAt?.slice(0,10)||(['发布','索引'].includes(x.label)?x.date:x.seen.slice(0,10));
-  rows.sort((a,b)=>Number(!!a.blocked)-Number(!!b.blocked)||(group==='往期'?b.date.localeCompare(a.date):
-    group==='会议截止'?a.date.localeCompare(b.date):rank(b).localeCompare(rank(a))||a.date.localeCompare(b.date)));
+    &&[x.title,x.note,x.date,x.publishedAt,sources[x.site].name].join(' ').toLowerCase().includes(q));
+  const published=x=>x.publishedAt||'';
+  const compare=(a,b)=>sort==='seen'?b.seen.localeCompare(a.seen):
+    sort==='due'?(a.date||'9999').localeCompare(b.date||'9999'):published(b).localeCompare(published(a));
+  rows.sort((a,b)=>compare(a,b)||Number(!!a.blocked)-Number(!!b.blocked)||b.seen.localeCompare(a.seen));
+  const ordering='<select id="news-sort" aria-label="资讯排序">'+
+    [['published','最早发布时间 · 由新到旧'],['seen','最近发现'],['due','事项日期 · 由近到远']].map(([key,label])=>
+      '<option value="'+key+'" '+(key===sort?'selected':'')+'>'+label+'</option>').join('')+'</select>';
+  const publishTime=x=>{
+    if(!x.publishedAt)return '<span>首发时间待核实</span>';
+    const label=x.publishedAt.slice(0,16).replace('T',' ')+(x.publishedAt.length>10?' 北京时间':'');
+    return link(x.publicationUrl,'最早发布 '+esc(label));
+  };
   $('#heading').innerHTML+='<span class="counter">'+rows.length+'</span><div class="spacer"></div>'+
     (running?'<small>正在核对官网…</small>':accounts.user.role==='admin'?btn('news-sync','立即采集','refresh','','border'):'');
   $('#filters').hidden=false;
   const picker='<select id="news-site" aria-label="筛选资讯来源"><option value="">全部来源</option>'+
     Object.entries(sources).map(([k,s])=>'<option value="'+esc(k)+'" '+(filter.source===k?'selected':'')+'>'+esc(s.name)+(s.error?' · 暂不可用':'')+'</option>').join('')+'</select>';
-  $('#filters').innerHTML='<div class="news-tabs">'+picker+categories.map(c=>btn('news-group',c,'',c,c===group?'chosen':'')).join('')+'</div>';
+  $('#filters').innerHTML='<div class="news-tabs">'+picker+ordering+categories.map(c=>btn('news-group',c,'',c,c===group?'chosen':'')).join('')+'</div>';
   $('#feed').innerHTML=rows.slice(0,limit).map(x=>`<article class="post panel bulletin">
     <div class="meta"><span class="deep">${esc(x.kind)}</span>${esc(sources[x.site].name)}
-    <time>${esc(x.label+' '+x.date)}</time></div>
+    <time>${x.label==='发布'?(x.date===x.publishedAt?.slice(0,10)?'':esc('来源标注 '+x.date)):esc(x.label+' '+x.date)}</time></div>
     <h2>${esc(x.title)}</h2>
-    <small class="news-clock">首次发现 ${esc(x.seen.slice(0,16).replace('T',' '))} · 最近核对 ${esc(x.checked.slice(5,16).replace('T',' '))}</small>
+    <div class="news-origin">${publishTime(x)}</div>
+    <small class="news-clock">首次发现 ${esc(x.seen.slice(0,16).replace('T',' '))} · 最近核对 ${esc(x.checked.slice(0,16).replace('T',' '))}</small>
     <p>${esc(x.lead)}</p>
     ${x.detail?'<p>'+esc(x.note)+'</p>':''}
     ${!x.detail&&x.note?'<details><summary>查看要点</summary><p>'+esc(x.note)+'</p></details>':''}
@@ -289,7 +300,7 @@ function paintNews(){
           <small>上次成功 ${stamp(s.checked)}<br>计划复查 ${stamp(s.retry)}</small></div>`).join('')}
         </details>`;
     }).join('')}
-    <p>日期按原公告标注。首次发现不代表官网发布。双页核对来自同一主办方。过期事项、发布超过 30 天的通知归入往期。</p>
+    <p>最早发布取已核实的官方记录，点击时间可查原文。只有日期时沿用原站日期。无法核实的排在发布时间排序末尾。双页核对来自同一主办方。过期事项、发布超过 30 天的通知归入往期。</p>
     <p>IJGI、Remote Sensing 检查前 3 页。检索线索仅供核对。</p>
     <p>院士、基金公告需核对学科和阶段。期刊评价以各发布机构口径为准。</p>
     ${link('https://las.cas.cn/news/tzgg/202603/t20260327_8178738.html','中科院期刊分区表停更声明')}
@@ -1032,6 +1043,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
   const t=e.target;
+  if(t.id==='news-sort'){filter.newsSort=t.value;limit=20;render();return;}
   if(t.id==='news-site'){filter.source=t.value;limit=20;render();return;}
   if(t.id==='day'||t.id==='order'){filter[t.id]=t.value;limit=20;render();}
   if(t.name==='pick'){

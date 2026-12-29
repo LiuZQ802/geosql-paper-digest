@@ -394,3 +394,8 @@ body:has(#admin:not([hidden])) :is(#bar,#workspace,#editor) {display:none}
 .news-health .caution{color:#ad4b16}
 .news-health .verified{color:#117155}
 .news-tabs select{max-width:190px;height:32px;font-size:13px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:0 7px}
+
+.news-origin{margin:8px 0 3px;font-size:13px;font-weight:600;color:#66768c}
+.news-origin a{display:inline-flex;color:#1e56a3;align-items:center;gap:5px}
+.news-origin .ico{width:14px;height:14px}
+.news-tabs #news-sort{max-width:215px}

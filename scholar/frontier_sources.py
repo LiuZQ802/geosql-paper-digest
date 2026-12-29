@@ -123,9 +123,10 @@ def read(key, raw, add):
                 preview = item.get("prerelease") or re.search(r"rc|alpha|beta|dev|canary", tag, re.I)
                 title = ("预发布 " if preview else "版本发布 ") + tag
                 note = "升级前请查阅该版本的变更记录，核对依赖与兼容性。"
-            stamp = datetime.fromisoformat(when.replace("Z", "+00:00")).astimezone(ZONE).date().isoformat()
+            instant = datetime.fromisoformat(when.replace("Z", "+00:00")).astimezone(ZONE)
+            stamp = instant.date().isoformat()
             add(link, "厂商动态", name + "｜" + title, f"{stamp}，{name}官方仓库有新记录：{title}。",
-                note, stamp, "发布", link)
+                note, stamp, "发布", link, publishedAt=instant.isoformat() if key != "tencent" else "")
         return
     if key in SEARCH:
         channel = ElementTree.fromstring(raw).find("./channel")
@@ -154,17 +155,17 @@ def read(key, raw, add):
             title = item.findtext("title").strip()
             if key == "clarpress" and not re.search(r"Journal Citation Reports|\bJCR\b", title, re.I):
                 continue
-            stamp = parsedate_to_datetime(item.findtext("pubDate")).astimezone(ZONE).date().isoformat()
+            instant = parsedate_to_datetime(item.findtext("pubDate"))
+            stamp = instant.astimezone(ZONE).date().isoformat() if instant.tzinfo else instant.date().isoformat()
             link = item.findtext("link").strip()
             kind = "期刊评价" if key == "clarpress" else "厂商动态"
             if key == "grssnews":
-                if "jstars-special-issues/" in link:
-                    continue
                 kind = "专刊征稿" if re.search(SPECIAL, title, re.I) else "领域动态"
                 if kind != "专刊征稿" and not re.search("conference|workshop|symposium|webinar|satellite|data challenge", title, re.I):
                     continue
             add(link, kind, title,
-                f"{name}于 {stamp} 发布「{title}」。", "具体适用范围及变化请查阅原文。", stamp, "发布", link)
+                f"{name}于 {stamp} 发布「{title}」。", "具体适用范围及变化请查阅原文。", stamp, "发布", link,
+                publishedAt=instant.astimezone(ZONE).isoformat() if instant.tzinfo else stamp)
         return
     soup = BeautifulSoup(raw, "html.parser")
     for el in soup.select("script,style,del,s,strike"):
