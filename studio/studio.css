@@ -61,11 +61,12 @@ nav small,.tracks small{margin-left:auto;font-size:12px;color:var(--hint)}
 .tracks,footer{border-top:1px solid var(--line)}
 .tracks{margin:22px 0;padding-top:22px}
 .tracks h3{font-size:12px;color:var(--hint);font-weight:500;margin:0 14px 8px}
-.tracks button{font-size:13px;min-height:39px;gap:10px;padding-right:10px}
+.tracks button{font-size:13px;min-height:39px;gap:7px;padding-inline:8px}
 .tracks button.chosen{background:var(--fog);color:var(--ink)}
-.tracks button span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.tracks button small{font-size:11.5px;font-weight:450}
-.tracks button span{white-space:normal;text-align:left;line-height:1.45;text-wrap:balance}
+.tracks button span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tracks button small{flex:none;font-size:11.5px;font-weight:450;font-variant-numeric:tabular-nums}
+.tracks button[data-id="Nature Cities"]{margin-top:10px;position:relative}
+.tracks button[data-id="Nature Cities"]::before{content:"";position:absolute;top:-6px;left:10px;right:10px;height:1px;background:var(--line)}
 .d10{background:#427bc4}.d11{background:#c37942}
 .dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--blue)}
 .d0{background:none;outline:1.6px solid var(--blue);outline-offset:1px;border:1px solid white;background:var(--blue)}
@@ -271,9 +272,8 @@ dialog::backdrop{background:#10234257}
 .warn{color:var(--warn)!important}
 .sourcebar{margin:10px auto 20px;flex-wrap:wrap;justify-content:flex-start;font-size:13px}
 @media(max-width:1300px){
-  :root{--rail:200px;--pad:22px;--gap:18px}
+  :root{--rail:212px;--pad:22px;--gap:18px}
   #rail{padding-inline:10px}
-  .tracks button{padding-inline:10px}
   .paper{padding:18px;gap:16px}
   .illustration{width:126px}
   .paper h2 button{font-size:16.5px}
@@ -288,7 +288,7 @@ dialog::backdrop{background:#10234257}
   #editbar{padding:0 20px}
 }
 @media(max-width:920px){
-  :root{--rail:178px;--pad:18px;--bar:64px}
+  :root{--rail:212px;--pad:18px;--bar:64px}
   .brand{padding:0 16px;font-size:23px}
   .illustration{width:112px}
   #refresh span,kbd,.recorddate{display:none}
@@ -317,7 +317,8 @@ dialog::backdrop{background:#10234257}
   nav small,footer,.tracks h3,.tracks small{display:none}
   .tracks{display:flex;gap:2px;overflow:auto;margin:8px 0 0;padding-top:4px;scrollbar-width:none}
   .tracks button{min-height:34px;gap:7px;width:auto;flex:none}
-  .tracks button span{white-space:nowrap}
+  .tracks button[data-id="Nature Cities"]{margin:0 0 0 10px}
+  .tracks button[data-id="Nature Cities"]::before{top:6px;bottom:6px;left:-6px;height:auto;width:1px}
   .tracks .chosen{background:none!important;color:var(--blue)!important}
   #main{padding:18px var(--pad) 32px}
   h1{font-size:21px}

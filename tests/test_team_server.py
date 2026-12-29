@@ -345,8 +345,10 @@ class TeamServerTest(unittest.TestCase):
               patch.object(studio.wechat, "submit") as submit):
             for client in (self.admin, editor):
                 settings = self.ok(client, "list")["settings"]
-                self.assertEqual(settings["trackNames"][:4], [
-                    "GeoSQL 与空间数据库", "文本中的地理位置提取和定位", "图文检索", "Nature Cities"])
+                self.assertEqual(settings["trackNames"][:3], [
+                    "GeoSQL 与空间数据库", "文本中的地理位置提取和定位", "图文检索"])
+                self.assertEqual([n.startswith("Nature") for n in settings["trackNames"]],
+                                 [False] * 6 + [True] * 5)
                 for flag in ("codex", "personalApi", "pdf", "miner", "wechat"):
                     self.assertFalse(settings.get(flag), flag)
                 draft = self.ok(client, "create", **BRIEF)["draft"]

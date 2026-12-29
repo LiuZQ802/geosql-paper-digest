@@ -243,8 +243,8 @@ main_track:
   id: geosql
   name: GeoSQL 与空间数据库
 
-# 仅控制方向展示顺序，未列出的方向按配置顺序排在后面。
-track_display_first: [geoparsing, image_text_retrieval]
+# 仅控制展示顺序，Nature 系列集中排在常规研究方向之后。
+track_display_last: [natcities, nathumbehav, nclimate, ncomms_geo, nature_geo]
 
 track_defaults:
   mode: search

@@ -219,7 +219,8 @@ function match(p,query){
   return [p.title,p.title_zh,p.direction,p.trackName,p.summary,p.venue,p.venue_norm,p.doi,p.uid,p.abstract_zh,p.abstract,p.one_liner,p.authors?.join(' '),p.digest?.tags?.join(' ')].join(' ').toLowerCase().includes(query.toLowerCase());
 }
 function researchTracks(){
-  return unique([...(db.settings.trackNames||[]),...db.papers.map(p=>p.trackName)].filter(Boolean));
+  const names=unique([...(db.settings.trackNames||[]),...db.papers.map(p=>p.trackName)].filter(Boolean));
+  return [...names.filter(n=>!n.startsWith('Nature ')),...names.filter(n=>n.startsWith('Nature '))];
 }
 function scope(){
   const q=$('#q').value.trim();
@@ -229,7 +230,7 @@ function render(){
   const discover=['saved','feed'].includes(view);
   const raw=scope(), total={saved:db.papers.filter(marked).length,drafts:currentDrafts().length,archive:db.articles.length};
   const tracks=researchTracks();
-  const short = n=>({'Nature Communications · 地理':'Nat. Commun. · 地理','Nature Climate Change':'Nat. Clim. Change','Nature Human Behaviour':'Nat. Hum. Behav.','Nature / Nature Geoscience · 地理':'Nature / Nat. Geosci.'}[n] || n);
+  const short = n=>({'文本中的地理位置提取和定位':'文本地名提取与定位','Nature Communications · 地理':'Nat. Commun. · 地理','Nature Climate Change':'Nat. Clim. Change','Nature Human Behaviour':'Nat. Hum. Behav.','Nature / Nature Geoscience · 地理':'Nature / Nat. Geosci.'}[n] || n);
   $('#q').placeholder=discover?'搜索论文、作者、关键词…':'搜索推文标题、摘要…';
   $('#rail').innerHTML=`<nav>${Object.entries(views).map(([k,[label,icon]])=>btn('nav',label+(k==='feed'?'':'<small>'+total[k]+'</small>'),icon,k,view===k?'active':'')).join('')}</nav>
   ${discover?`<div class="tracks"><h3>研究方向</h3>${['',...tracks].map((t,i)=>{
