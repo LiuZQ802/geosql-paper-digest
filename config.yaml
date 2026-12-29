@@ -243,6 +243,9 @@ main_track:
   id: geosql
   name: GeoSQL 与空间数据库
 
+# 仅控制方向展示顺序，未列出的方向按配置顺序排在后面。
+track_display_first: [geoparsing, image_text_retrieval]
+
 track_defaults:
   mode: search
   fetch:

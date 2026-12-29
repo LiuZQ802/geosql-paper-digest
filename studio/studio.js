@@ -328,7 +328,7 @@ function render(){
   if(accounts)$('#refresh').title=view==='news'?'刷新前沿资讯':'重新获取团队论文目录';
   const discover=['saved','feed'].includes(view);
   const raw=view==='news'?[]:scope(), total={saved:db.papers.filter(marked).length,drafts:currentDrafts().length,archive:db.articles.length};
-  const tracks=researchTracks().sort((a,b)=>db.papers.filter(p=>p.trackName===b).length-db.papers.filter(p=>p.trackName===a).length);
+  const tracks=researchTracks();
   const short = n=>({'Nature Communications · 地理':'Nat. Commun. · 地理','Nature Climate Change':'Nat. Clim. Change','Nature Human Behaviour':'Nat. Hum. Behav.','Nature / Nature Geoscience · 地理':'Nature / Nat. Geosci.'}[n] || n);
   $('#q').placeholder=discover?'搜索论文、作者、关键词…':'搜索推文标题、摘要…';
   $('#rail').innerHTML=`<nav>${Object.entries(views).map(([k,[label,icon]])=>btn('nav',label+(k==='feed'||k==='news'?'':'<small>'+total[k]+'</small>'),icon,k,view===k?'active':'')).join('')}</nav>

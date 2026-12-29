@@ -19,7 +19,7 @@ from .enrich import enrich
 from .pool import add_to_pool, fill_minimum, load_pool, save_pool
 from .fulltext import get_fulltext
 from .llm import LLM, USAGE
-from .util import ROOT, log, read_json, write_json
+from .util import ROOT, display_tracks, log, read_json, write_json
 
 CODE_RX = re.compile(r"https?://(?:www\.)?(?:github\.com|gitlab\.com|huggingface\.co)/[\w.-]+/[\w.-]+", re.I)
 CODE_SKIP = ("github.com/features", "github.com/about", "github.com/pricing")
@@ -525,8 +525,7 @@ def main():
         log(f"preview only (not saved): {stats}")
         return
     vault.save(path, day)
-    update_index(today.isoformat(), day, [{"id": t["id"], "name": t["name"]} for t in
-                                          sorted(track_configs(cfg), key=lambda t: not t["main"])])
+    update_index(today.isoformat(), day, display_tracks(cfg))
     log(f"done: {len(deep)} deep, {len(skim)} skim, {stats['tokens']} tokens, {stats['seconds']}s → {path}")
     names = {t["id"]: t["name"] for t in track_configs(cfg)}
     notify.daily(today.isoformat(), new_deep, new_skim, ((stats.get("cost") or {}).get("usd")), names)

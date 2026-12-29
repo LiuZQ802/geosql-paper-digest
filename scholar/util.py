@@ -7,6 +7,15 @@ from pathlib import Path
 import requests
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def display_tracks(cfg):
+    """Keep presentation order independent of daily selection and deduplication."""
+    main = cfg.get("main_track") or {"id": "geosql", "name": "GeoSQL"}
+    tracks = {t["id"]: t for t in [main, *(cfg.get("tracks") or [])]}
+    order = dict.fromkeys([main["id"], *cfg.get("track_display_first", []), *tracks])
+    return [{"id": k, "name": tracks[k]["name"]} for k in order if k in tracks]
+
 UA = "geo-sql-paper-digest/1.0 (academic literature monitor)"
 
 _session = requests.Session()
