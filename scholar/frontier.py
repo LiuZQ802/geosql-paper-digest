@@ -11,12 +11,16 @@ from urllib.parse import urljoin, urlsplit
 import requests
 from bs4 import BeautifulSoup
 
+from . import frontier_sources as extra
+
 SITES = {
+    **extra.SITES,
     "jstars": ("IEEE GRSS · JSTARS 专刊", "https://www.grss-ieee.org/publications/call-for-papers/jstars-special-issues/"),
     "gis": ("地球信息科学学报", "https://www.dqxxkx.cn/CN/column/column49.shtml"),
     "igarss": ("IGARSS 2027 · 重要日期", "https://2027.ieeeigarss.org/important_dates.php"),
     "policy": ("IGARSS 2027 · 投稿规则", "https://2027.ieeeigarss.org/call_for_papers.php"),
     "csgpc": ("中国测绘学会", "https://www.csgpc.org/"),
+    "cagis2": ("中国地理信息产业协会 · 通知公告", "https://www.cagis.org.cn/category/cat-27"),
     "cagis": ("中国地理信息产业协会", "https://www.cagis.org.cn/category/cat-97"),
     "isprs": ("ISPRS · 2027 会议日历", "https://sc.isprs.org/calendar/calendar2027/"),
     "ogcnews": ("OGC · 官方动态", "https://www.ogc.org/news/"),
@@ -41,6 +45,12 @@ def now():
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:24]
+
+
+def interval(key):
+    if key in extra.FEEDS:
+        return 5
+    return 30 if key in extra.JOURNALS or key in extra.SEARCH else 10
 
 
 def fetch(key):
@@ -75,19 +85,19 @@ def date(value):
 
 
 def parse(key, raw):
-    soup = BeautifulSoup(raw, "html.parser")
-    for el in soup.select("del,s,strike,script,style"):
-        el.decompose()
     name, url = SITES[key]
     rows = {}
 
-    def add(identity, kind, title, lead, note, when, label, href="", extra="", **meta):
+    def add(identity, kind, title, lead, note, when, label, href="", secondary="", **meta):
         links = [urljoin(url, href)]
-        if extra:
-            links.append(urljoin(url, extra))
-        if any(urlsplit(link).netloc != urlsplit(url).netloc or urlsplit(link).scheme != "https"
+        if secondary:
+            links.append(urljoin(url, secondary))
+        host = "github.com" if key in extra.REPOS else urlsplit(url).netloc
+        if any(urlsplit(link).netloc != host or urlsplit(link).scheme != "https"
                or re.search(r'[\s\\<>]', link) for link in links):
             return
+        if when:
+            datetime.strptime(when, "%Y-%m-%d")
         uid = digest([key, identity])
         item = dict(id=uid, site=key, kind=kind, title=title, lead=lead, note=note,
                     date=when, label=label, links=links, **meta)
@@ -95,6 +105,14 @@ def parse(key, raw):
             raise ValueError("同一事项存在多个版本")
         rows[uid] = item
 
+    if key in extra.SITES:
+        extra.read(key, raw, add)
+        if not rows and (key in extra.JOURNALS or key in ("cpgis", "gsc2", "baidulog", "amap2", "ganos", "yg")):
+            raise ValueError("页面结构待核对")
+        return list(rows.values())
+    soup = BeautifulSoup(raw, "html.parser")
+    for el in soup.select("del,s,strike,script,style"):
+        el.decompose()
     if key == "jstars":
         for h in soup.select("h4"):
             if not text(h).startswith("Special Issue on"):
@@ -114,7 +132,7 @@ def parse(key, raw):
                 f"IEEE JSTARS 专刊「{topic}」的投稿窗口为 {start} 至 {end}。",
                 (f"客座编辑为 {editors[1]}。\n\n" if editors else "") +
                 "投稿前请对照征稿启事核对选题范围、稿件类型和投稿入口。具体截止时刻与时区以投稿系统为准。",
-                end, "截稿", extra=pdf["href"] if pdf else "")
+                end, "截稿", secondary=pdf["href"] if pdf else "")
     elif key == "gis":
         for a in soup.select('a[href*="item"]'):
             title = text(a)
@@ -156,7 +174,7 @@ def parse(key, raw):
         add("rules", "政策与标准", "IGARSS 2027｜投稿类型与收录要求",
             "准备投 IGARSS 2027？请先核对征稿页列出的稿件类型和收录条件。",
             "\n\n".join(rules) + f"\n\n征稿页列出的投稿截止日期为 {end}。", end, "截止", main=True)
-    elif key in ("csgpc", "cagis"):
+    elif key in ("csgpc", "cagis", "cagis2"):
         for a in soup.select("a.notice-item-content-title[href]" if key == "csgpc" else "a[href]"):
             href = a["href"]
             title = text(a)
@@ -206,7 +224,8 @@ def parse(key, raw):
 def detail(row, raw):
     """Only lift explicitly labelled dates, never dates from sidebars or signatures."""
     soup = BeautifulSoup(raw, "html.parser")
-    if not soup.title or "".join(row["title"].split()) not in "".join(text(soup.title).split()):
+    heading = text(soup) if row["site"] == "gsc2" else text(soup.title) if soup.title else ""
+    if "".join(row["title"].split()) not in "".join(heading.split()):
         raise ValueError("标题不符")
     body = "".join("".join(text(p).split()) for p in soup.select("p"))
     meeting = re.search(r"定于(\d{4})年(\d{1,2})月(\d{1,2})(?:[-—至]\d{1,2})?日在([^，。]{2,20})召开", body)
@@ -222,22 +241,49 @@ def detail(row, raw):
         else:
             row.update(label="反馈须早于", note=f"请在 {stamp} 前反馈意见。\n\n" + row["note"])
     row["detail"] = True
+    return extra.cutoff_rows("\n".join(text(x) for x in soup.select("p,tr")))
 
 
 def check(key, loader):
     try:
-        rows = parse(key, loader(key))
-        if loader is fetch and key in ("cagis", "csgpc"):
+        raw = loader(key)
+        rows = parse(key, raw)
+        partial = False
+        if loader is fetch and key in ("IJGI", "RS"):
+            # Limit pagination and construct URLs only from our known publisher hosts.
+            indexed = {r["id"]: r for r in rows}
+            for page in (2, 3):
+                path = urlsplit(SITES[key][1]).path + "?page=" + str(page)
+                if not BeautifulSoup(raw, "html.parser").find("a", href=path):
+                    break
+                try:
+                    raw = download(SITES[key][1] + "?page=" + str(page))
+                    for entry in parse(key, raw):
+                        indexed.setdefault(entry["id"], entry)
+                except (ValueError, requests.RequestException):
+                    partial = True
+                    break
+            rows = list(indexed.values())
+        if loader is fetch and key in ("cagis", "cagis2", "csgpc", "gsc2", "csnotice"):
             for row in rows[:6]:
                 if row["kind"] not in ("政策与标准", "学术会议") or row["date"] < (
                         datetime.now(ZONE) - timedelta(days=30)).date().isoformat():
                     continue
                 # Parser has already restricted the host and numeric detail path.
                 try:
-                    detail(row, download(row["links"][0]))
+                    deadlines = detail(row, download(row["links"][0]))
+                    for stage, stamps in deadlines.items():
+                        title = row["title"] + "｜" + stage + "截止"
+                        conflict = len(stamps) > 1
+                        rows.append(dict(row, id=digest([key, row["id"], stage]), kind="会议截止",
+                                         title=title, date="" if conflict else min(stamps),
+                                         label="日期冲突" if conflict else "截止",
+                                         lead=f"{stage}截止日期：" + "、".join(sorted(stamps)) + "。",
+                                         note="请核对原通知中的提交入口、时区及后续延期信息。",
+                                         review="多个日期待核对" if conflict else ""))
                 except (ValueError, requests.RequestException):
                     row["detailError"] = True
-        return dict(rows=rows, checked=now(), error="")
+        return dict(rows=rows, checked=now(), error="", partial=partial)
     except Exception as e:
         error = str(e) if isinstance(e, ValueError) and str(e).startswith(("HTTP ", "专刊", "日期", "同一")) else (
             "连接失败" if isinstance(e, requests.RequestException) else "页面结构或日期待核对")
@@ -251,17 +297,23 @@ class Frontier:
         self.lock = threading.Lock()
         self.last = -600
 
-    def start(self):
+    def start(self, automatic=False):
+        if automatic and all(self.data.get(k, {}).get("next", "") > now() for k in SITES):
+            return False
         if not self.lock.acquire(False):
             return False
-        if time.monotonic() - self.last < 300:
+        if not automatic and time.monotonic() - self.last < 300:
             self.lock.release()
             return False
-        self.last = time.monotonic()
+        if not automatic:
+            self.last = time.monotonic()
 
         def run():
             try:
-                self.refresh()
+                self.refresh(automatic=automatic)
+            except Exception:
+                import logging
+                logging.exception("Frontier refresh failed")
             finally:
                 self.lock.release()
         threading.Thread(target=run, daemon=True).start()
@@ -270,15 +322,37 @@ class Frontier:
     def schedule(self):
         def loop():
             while True:
-                self.start()
-                time.sleep(6 * 3600)
+                self.start(automatic=True)
+                time.sleep(30)
         threading.Thread(target=loop, daemon=True).start()
 
-    def refresh(self, loader=fetch):
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            results = list(pool.map(lambda key: check(key, loader), SITES))
-        data = {}
-        for k, result in zip(SITES, results):
+    def refresh(self, loader=fetch, automatic=False):
+        stamp = now()
+        due = [k for k in SITES if not automatic or self.data.get(k, {}).get("next", "") <= stamp]
+        if set(due).intersection({"igarss", "policy"}):
+            due = list(dict.fromkeys([*due, "igarss", "policy"]))
+        if not due:
+            return
+        # Avoid hammering restricted publisher hosts. A single worker per host.
+        groups = {}
+        for key in due:
+            groups.setdefault(urlsplit(SITES[key][1]).netloc, []).append(key)
+
+        def batch(keys):
+            results = {}
+            blocked = False
+            for key in keys:
+                if blocked:
+                    results[key] = dict(error="同站限流，暂缓")
+                    continue
+                results[key] = check(key, loader)
+                blocked = results[key]["error"] == "HTTP 429"
+            return results
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = {k: v for group in pool.map(batch, groups.values()) for k, v in group.items()}
+        data = dict(self.data)
+        for k, result in results.items():
             old = self.data.get(k, {})
             if result["error"]:
                 result = {**old, **result}
@@ -292,10 +366,15 @@ class Frontier:
                     row["version"] = digest(row)
                     row["seen"] = before.get("seen", result["checked"])
                     if before and not before.get("detailError") and before["version"] != row["version"]:
+                        row["changedAt"] = result["checked"]
                         row["change"] = "日期变动，原为 " + before["date"] if before["date"] != row["date"] else "公告内容有更新"
                     elif before.get("change"):
                         row["change"] = before["change"]
-            data[k] = dict(result, attempted=now())
+                        row["changedAt"] = before.get("changedAt", row["seen"])
+            failures = old.get("failures", 0) + 1 if result["error"] else 0
+            delay = min(360, interval(k) * 2 ** min(failures, 5))
+            retry = datetime.now(ZONE) + timedelta(minutes=delay)
+            data[k] = dict(result, attempted=stamp, failures=failures, next=retry.isoformat(timespec="seconds"))
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf8")
         tmp.replace(self.path)
@@ -309,13 +388,21 @@ class Frontier:
             result = data.get(k, {})
             status = result.get("error", "等待采集")
             checked = result.get("checked", "")
-            if checked and not status and datetime.fromisoformat(now()) - datetime.fromisoformat(checked) > timedelta(hours=24):
+            if checked and not status and datetime.fromisoformat(now()) - datetime.fromisoformat(checked) > timedelta(minutes=interval(k) * 3):
                 status = "待更新"
-            sources[k] = dict(name=name, url=url, checked=checked, error=status)
+            group = ("检索线索" if k in extra.SEARCH else "期刊" if k in extra.JOURNALS or k in ("gis","jstars","yg","grssnews") else
+                     "厂商" if k in extra.REPOS or k in ("baidulog","google3","amap2","ganos") else
+                     "评价与人才" if k in ("cas3","cae2","igs","air","air2","nsfc3","las","clarpress") else "会议与行业")
+            sources[k] = dict(name=name, url=url, checked=checked, error=status, group=group,
+                              partial=result.get("partial", False),
+                              count=len(result.get("rows", [])), minutes=interval(k),
+                              attempted=result.get("attempted", ""), retry=result.get("next", ""))
             for row in result.get("rows", []):
-                old = (row["date"] < today if row["label"] != "发布" else
+                old = bool(row["date"]) and (row["date"] < today if row["label"] not in ("发布", "索引") else
                        (datetime.fromisoformat(today) - datetime.fromisoformat(row["date"])).days > 30)
-                blocked = "缓存待复核" if status else "详情待核对" if row.get("detailError") else ""
+                blocked = "缓存待复核" if status else "详情待核对" if row.get("detailError") else row.get("review", "")
+                if row["label"] == "发布" and row["date"] > today:
+                    blocked = "发布日期待核对"
                 items.append(dict(row, old=old, blocked=blocked, checked=checked))
         main = [i for i in items if i.get("main")]
         for i in main:
@@ -329,7 +416,7 @@ class Frontier:
         for item in items:
             if item["blocked"] or item["old"]:
                 continue
-            refs = [f"[{n}] {sources[item['site']]['name'] if n == 1 else ('征稿文件' if item['site']=='jstars' else '会议官网对照页')}\n\n{url}"
+            refs = [f"[{n}] {sources[item['site']]['name'] if n == 1 else ('征稿文件' if item['site'] in ('jstars', 'GRSM') else '会议官网对照页')}\n\n{url}"
                     for n, url in enumerate(item["links"], 1)]
             item["article"] = dict(title=item["title"] if len(item["title"]) <= 64 else item["title"][:63] + "…", summary=item["lead"][:120],
                                    body=item["lead"] + "\n\n" + item["note"], sourceUrl=item["links"][0],

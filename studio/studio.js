@@ -233,7 +233,7 @@ async function loadNews(){
     if(seq!==newsSeq||view!=='news')return;
     bulletin=data;
     paintNews();
-    if(data.running)newsTimer=setTimeout(()=>{if(view==='news')loadNews()},4000);
+    newsTimer=setTimeout(()=>{if(view==='news'&&!draft)loadNews()},data.running?8000:60000);
   }catch(e){
     if(view==='news')$('#feed').innerHTML='<div class="empty">'+esc(e.message)+btn('refresh','重试','refresh')+'</div>';
   }
@@ -248,38 +248,51 @@ function paintNews(){
     return loadNews();
   }
   const {sources,items,running}=bulletin, q=$('#q').value.trim().toLowerCase();
-  const categories=['全部','专刊征稿','会议截止','学术会议','政策与标准','领域动态','待核对','往期'];
+  const categories=['全部','专刊征稿','会议截止','学术会议','厂商动态','院士与基金','期刊评价','政策与标准','领域动态','待核对','往期'];
   const group=filter.kind||'全部';
-  const rows=items.filter(x=>(group==='往期'?x.old:!x.old&&(group==='待核对'?x.blocked:group==='全部'||x.kind===group))
+  const rows=items.filter(x=>(!filter.source||x.site===filter.source)&&(group==='往期'?x.old:!x.old&&(group==='待核对'?x.blocked:group==='全部'||x.kind===group))
     &&[x.title,x.note,x.date,sources[x.site].name].join(' ').toLowerCase().includes(q));
-  rows.sort((a,b)=>Number(!!a.blocked)-Number(!!b.blocked)||b.seen.slice(0,10).localeCompare(a.seen.slice(0,10))
-    ||(a.label==='发布'&&b.label==='发布'?b.date.localeCompare(a.date):a.date.localeCompare(b.date)));
+  const rank=x=>x.changedAt?.slice(0,10)||(['发布','索引'].includes(x.label)?x.date:x.seen.slice(0,10));
+  rows.sort((a,b)=>Number(!!a.blocked)-Number(!!b.blocked)||(group==='往期'?b.date.localeCompare(a.date):
+    group==='会议截止'?a.date.localeCompare(b.date):rank(b).localeCompare(rank(a))||a.date.localeCompare(b.date)));
   $('#heading').innerHTML+='<span class="counter">'+rows.length+'</span><div class="spacer"></div>'+
     (running?'<small>正在核对官网…</small>':accounts.user.role==='admin'?btn('news-sync','立即采集','refresh','','border'):'');
   $('#filters').hidden=false;
-  $('#filters').innerHTML='<div class="news-tabs">'+categories.map(c=>btn('news-group',c,'',c,c===group?'chosen':'')).join('')+'</div>';
+  const picker='<select id="news-site" aria-label="筛选资讯来源"><option value="">全部来源</option>'+
+    Object.entries(sources).map(([k,s])=>'<option value="'+esc(k)+'" '+(filter.source===k?'selected':'')+'>'+esc(s.name)+(s.error?' · 暂不可用':'')+'</option>').join('')+'</select>';
+  $('#filters').innerHTML='<div class="news-tabs">'+picker+categories.map(c=>btn('news-group',c,'',c,c===group?'chosen':'')).join('')+'</div>';
   $('#feed').innerHTML=rows.slice(0,limit).map(x=>`<article class="post panel bulletin">
     <div class="meta"><span class="deep">${esc(x.kind)}</span>${esc(sources[x.site].name)}
     <time>${esc(x.label+' '+x.date)}</time></div>
     <h2>${esc(x.title)}</h2>
+    <small class="news-clock">首次发现 ${esc(x.seen.slice(0,16).replace('T',' '))} · 最近核对 ${esc(x.checked.slice(5,16).replace('T',' '))}</small>
     <p>${esc(x.lead)}</p>
     ${x.detail?'<p>'+esc(x.note)+'</p>':''}
     ${!x.detail&&x.note?'<details><summary>查看要点</summary><p>'+esc(x.note)+'</p></details>':''}
     ${x.change?'<strong>'+esc(x.change)+'</strong>':''}
     <div class="bottom">
       <span class="${x.blocked?'caution':'verified'}">${esc(x.blocked||(x.verified?'官网双页一致':x.detail?'已匹配通知原文':'官网单页'))}</span>
-      ${x.links.map((u,n)=>link(u,n?(x.site==='jstars'?'征稿 PDF':'对照页'):'查看原文')).join('')}
+      ${x.links.map((u,n)=>link(u,n?(['jstars','GRSM'].includes(x.site)?'征稿 PDF':'对照页'):x.label==='索引'?'查看线索':'查看原文')).join('')}
       <div class="spacer"></div>
       ${!reader()&&x.article?btn('news-edit','编辑快讯','pen',x.id,'write'):''}
     </div></article>`).join('')+(rows.length>limit?btn('more','加载更多','down','','more'):'')||
-    '<div class="empty">暂无符合条件的公告</div>';
+    '<div class="empty">'+(filter.source&&sources[filter.source]?.error?esc(sources[filter.source].error)+' · '+link(sources[filter.source].url,'前往官方来源'):'暂无符合条件的公告')+'</div>';
   const list=Object.values(sources);
-  $('#quick').innerHTML=`<section class="panel news-health"><h2>${ico('compass')}官方来源 · ${list.filter(s=>!s.error).length}/${list.length}</h2>
-    <p>每 6 小时采集。双页核对来自同一主办方。单页信息请在发布前复查，截止时区以官网为准。</p>
-    ${list.map(s=>`<div>${link(s.url,esc(s.name))}<small class="${s.error?'caution':'verified'}">${esc(s.error||'已获取')} ${s.checked?' · 上次成功 '+esc(s.checked.slice(5,16).replace('T',' ')):''}</small></div>`).join('')}
-    <p>时间按北京时间显示。超过 30 天的发布通知和已过日期的事项归入往期。</p>
-    <h2>需手动核对</h2>
-    ${link('https://www.sciencedirect.com/journal/isprs-journal-of-photogrammetry-and-remote-sensing/about/call-for-papers','ISPRS JPRS 专刊')}${link('https://www.sciencedirect.com/journal/remote-sensing-of-environment/about/call-for-papers','RSE 专刊')}
+  const stamp=v=>v?esc(v.slice(5,16).replace('T',' ')):'—';
+  $('#quick').innerHTML=`<section class="panel news-health"><h2>${ico('compass')}来源监测 · ${list.filter(s=>!s.error).length}/${list.length}</h2>
+    <p>上次检查 ${stamp(list.map(s=>s.attempted).sort().pop())} · 北京时间<br>订阅源每 5 分钟，公告每 10 分钟，出版社专题页和检索线索每 30 分钟检查。失败后延长重试间隔。</p>
+    ${unique(list.map(s=>s.group)).map(g=>{
+      const groupRows=list.filter(s=>s.group===g);
+      return `<details><summary>${esc(g)}<span>${groupRows.filter(s=>!s.error).length} / ${groupRows.length} 正常</span></summary>
+        ${groupRows.map(s=>`<div>${link(s.url,esc(s.name))}
+          <small class="${s.error||s.partial?'caution':'verified'}">${esc(s.error||((s.partial?'部分获取':'已检查')+' · '+s.count+' 条匹配'))}</small>
+          <small>上次成功 ${stamp(s.checked)}<br>计划复查 ${stamp(s.retry)}</small></div>`).join('')}
+        </details>`;
+    }).join('')}
+    <p>日期按原公告标注。首次发现不代表官网发布。双页核对来自同一主办方。过期事项、发布超过 30 天的通知归入往期。</p>
+    <p>IJGI、Remote Sensing 检查前 3 页。检索线索仅供核对。</p>
+    <p>院士、基金公告需核对学科和阶段。期刊评价以各发布机构口径为准。</p>
+    ${link('https://las.cas.cn/news/tzgg/202603/t20260327_8178738.html','中科院期刊分区表停更声明')}
     </section>`;
 }
 
@@ -1019,6 +1032,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
   const t=e.target;
+  if(t.id==='news-site'){filter.source=t.value;limit=20;render();return;}
   if(t.id==='day'||t.id==='order'){filter[t.id]=t.value;limit=20;render();}
   if(t.name==='pick'){
     if(t.type==='radio')picked.clear();

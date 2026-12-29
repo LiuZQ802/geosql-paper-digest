@@ -385,3 +385,12 @@ body:has(#admin:not([hidden])) :is(#bar,#workspace,#editor) {display:none}
 @media(max-width:700px){#rail nav{overflow-x:auto}#rail nav button{flex-shrink:0}.bulletin time{margin-left:0}}
 .bulletin summary{cursor:pointer;color:#375487;font-size:13px}
 .bulletin details p{white-space:pre-line}
+
+.news-health details{border-top:1px solid var(--line);padding:11px 0}
+.news-health summary{cursor:pointer;font-size:14px;font-weight:600}
+.news-health summary span{float:right;font-weight:400;color:#516886;font-size:12px}
+.news-health details div{padding:7px 0}
+.news-health small,.news-clock{display:block;font-size:12px;color:#63728b;line-height:1.65}
+.news-health .caution{color:#ad4b16}
+.news-health .verified{color:#117155}
+.news-tabs select{max-width:190px;height:32px;font-size:13px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:0 7px}
