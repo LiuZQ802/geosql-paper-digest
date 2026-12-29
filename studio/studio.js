@@ -220,6 +220,9 @@ function match(p,query){
   if(!query)return true;
   return [p.title,p.title_zh,p.direction,p.trackName,p.summary,p.venue,p.venue_norm,p.doi,p.uid,p.abstract_zh,p.abstract,p.one_liner,p.authors?.join(' '),p.digest?.tags?.join(' ')].join(' ').toLowerCase().includes(query.toLowerCase());
 }
+function researchTracks(){
+  return unique([...(db.settings.trackNames||[]),...db.papers.map(p=>p.trackName)].filter(Boolean));
+}
 function scope(){
   const q=$('#q').value.trim();
   return db.papers.filter(p=>(view!=='saved'||marked(p)) && (!filter.day||p.date===filter.day) && match(p,q));
@@ -325,7 +328,7 @@ function render(){
   if(accounts)$('#refresh').title=view==='news'?'刷新前沿资讯':'重新获取团队论文目录';
   const discover=['saved','feed'].includes(view);
   const raw=view==='news'?[]:scope(), total={saved:db.papers.filter(marked).length,drafts:currentDrafts().length,archive:db.articles.length};
-  const tracks=unique(db.papers.map(p=>p.trackName)).sort((a,b)=>db.papers.filter(p=>p.trackName===b).length-db.papers.filter(p=>p.trackName===a).length);
+  const tracks=researchTracks().sort((a,b)=>db.papers.filter(p=>p.trackName===b).length-db.papers.filter(p=>p.trackName===a).length);
   const short = n=>({'Nature Communications · 地理':'Nat. Commun. · 地理','Nature Climate Change':'Nat. Clim. Change','Nature Human Behaviour':'Nat. Hum. Behav.','Nature / Nature Geoscience · 地理':'Nature / Nat. Geosci.'}[n] || n);
   $('#q').placeholder=discover?'搜索论文、作者、关键词…':'搜索推文标题、摘要…';
   $('#rail').innerHTML=`<nav>${Object.entries(views).map(([k,[label,icon]])=>btn('nav',label+(k==='feed'||k==='news'?'':'<small>'+total[k]+'</small>'),icon,k,view===k?'active':'')).join('')}</nav>
@@ -507,7 +510,7 @@ WECHAT_THUMB_MEDIA_ID=可选的永久封面素材ID</pre>
 function filters(){
   const sources=unique(db.papers.flatMap(p=>p.sources||[]));
   modal('筛选论文',`<div class="form">
-  <label>研究方向<select id="track">${opt('','全部方向',!filter.track)}${unique(db.papers.map(p=>p.trackName)).map(t=>opt(t,t,t===filter.track)).join('')}</select></label>
+  <label>研究方向<select id="track">${opt('','全部方向',!filter.track)}${researchTracks().map(t=>opt(t,t,t===filter.track)).join('')}</select></label>
   <label>检索来源<select id="source">${opt('','全部来源',!filter.source)}${sources.map(s=>opt(s,s,s===filter.source)).join('')}</select></label>
   <label class="row"><input type="checkbox" id="code" ${filter.code?'checked':''}>仅显示有代码链接的论文</label>
   </div>`,btn('resetfilter','重置')+btn('applyfilter','应用筛选','check','','primary'));

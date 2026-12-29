@@ -65,6 +65,8 @@ nav small,.tracks small{margin-left:auto;font-size:12px;color:var(--hint)}
 .tracks button.chosen{background:var(--fog);color:var(--ink)}
 .tracks button span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .tracks button small{font-size:11.5px;font-weight:450}
+.tracks button span{white-space:normal;text-align:left;line-height:1.45;text-wrap:balance}
+.d10{background:#427bc4}.d11{background:#c37942}
 .dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--blue)}
 .d0{background:none;outline:1.6px solid var(--blue);outline-offset:1px;border:1px solid white;background:var(--blue)}
 .d2{background:#8a71d5}.d3{background:#3db898}.d4{background:#f0a260}.d5{background:#d37994}
@@ -314,7 +316,8 @@ dialog::backdrop{background:#10234257}
   nav button .ico{width:15px}
   nav small,footer,.tracks h3,.tracks small{display:none}
   .tracks{display:flex;gap:2px;overflow:auto;margin:8px 0 0;padding-top:4px;scrollbar-width:none}
-  .tracks button{min-height:34px;gap:7px}
+  .tracks button{min-height:34px;gap:7px;width:auto;flex:none}
+  .tracks button span{white-space:nowrap}
   .tracks .chosen{background:none!important;color:var(--blue)!important}
   #main{padding:18px var(--pad) 32px}
   h1{font-size:21px}

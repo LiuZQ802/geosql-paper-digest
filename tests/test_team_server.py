@@ -381,6 +381,8 @@ class TeamServerTest(unittest.TestCase):
               patch.object(studio.wechat, "submit") as submit):
             for client in (self.admin, editor):
                 settings = self.ok(client, "list")["settings"]
+                self.assertIn("文本中的地理位置提取和定位", settings["trackNames"])
+                self.assertIn("图文检索", settings["trackNames"])
                 for flag in ("codex", "personalApi", "pdf", "miner", "wechat"):
                     self.assertFalse(settings.get(flag), flag)
                 draft = self.ok(client, "create", **BRIEF)["draft"]

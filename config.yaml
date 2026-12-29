@@ -383,6 +383,65 @@ tracks:
     select: {max_deep: 3, max_skim: 6, deep_quality: [A, B, C]}
 
   # ---------------- 检索类方向 ----------------
+  - id: geoparsing
+    name: 文本中的地理位置提取和定位
+    profile:
+      description: |
+        关注从新闻、社交媒体、历史文献和自然语言描述中识别地名、地址、兴趣点和相对位置，
+        结合上下文、地名词典和空间关系，将提及的地点解析到真实地理实体、坐标或区域。
+      directions:
+        - {name: 地名与地址提取, weight: 1.0, hint: 地名识别、地理实体抽取、地址解析、多语言地名}
+        - {name: 地名消歧与地理编码, weight: 1.0, hint: 同名地点消歧、地名词典链接、地址到坐标}
+        - {name: 文本描述定位, weight: 1.0, hint: 相对方位与距离、隐含地点推断、文本地理定位}
+    rubric: |
+      - relevance 相关性：从文本抽取地点、解析地名或通过文字线索推断坐标和范围给高分。纯图像定位、设备定位或不涉及地理实体的通用命名实体识别 ≤3。
+      - transfer 可借鉴性：关注跨地区泛化、长尾地名、多语言和空间约束，以及与地名库、GIS 和空间问答的结合。
+    digest_focus: |
+      区分识别地名、消歧和坐标定位。说明文本来源、地名库、候选生成和空间推理方法，分开报告抽取 F1、消歧准确率、距离误差或阈值命中率，并分析未登录地名与同名地点的失败案例。
+    fetch:
+      arxiv_queries:
+        - 'abs:"geoparsing" OR abs:"toponym recognition" OR abs:"toponym resolution" OR abs:"toponym disambiguation" OR abs:"geographic named entity recognition"'
+        - 'abs:"text geolocation" OR abs:"text-based geolocation" OR abs:"geolocating text" OR abs:"location extraction from text" OR abs:"geocoding addresses"'
+        - '(abs:"location description" OR abs:"spatial language" OR abs:"address parsing") AND (abs:"geolocation" OR abs:"geocoding" OR abs:"geographic grounding")'
+      openalex_queries:
+        - "geoparsing"
+        - "toponym resolution"
+        - "geographic named entity recognition"
+        - "text-based geolocation"
+        - "address geocoding"
+    semantic:
+      anchors:
+        - "Geoparsing unstructured text: geographic named entity recognition, toponym extraction, place name disambiguation and gazetteer linking"
+        - "Geolocating natural language descriptions using spatial relations, address parsing and geocoding place mentions to coordinates or regions"
+
+  - id: image_text_retrieval
+    name: 图文检索
+    profile:
+      description: |
+        关注文本检索图像、图像检索文本的双向跨模态检索，重点跟踪遥感、航空影像、街景和地图场景，也关注可迁移的通用图文检索方法。
+      directions:
+        - {name: 遥感图文检索, weight: 1.0, hint: 卫星与航空影像、地物语义、多尺度和细粒度图文匹配}
+        - {name: 街景与地图图文检索, weight: 1.0, hint: 场景描述检索街景、地图与地理文本匹配、空间关系约束}
+        - {name: 通用双向图文检索, weight: 1.0, hint: 以文搜图、以图搜文、跨模态对齐与重排序}
+    rubric: |
+      - relevance 相关性：直接研究图文跨模态检索给高分，优先地理空间与遥感场景。仅生成图像、生成描述、视觉问答或同模态检索且无图文检索评测的 ≤3。
+      - transfer 可借鉴性：关注空间关系理解、困难负例、细粒度匹配、跨域泛化和大规模索引效率。
+    digest_focus: |
+      说明查询方向、数据集、候选库规模、图文对齐与重排序设计。分别解读文搜图和图搜文的 Recall@K、mAP 等已报告指标，分析地理场景的相似地物、空间关系和跨区域泛化问题。
+    fetch:
+      arxiv_queries:
+        - 'abs:"image-text retrieval" OR abs:"text-image retrieval" OR abs:"text-to-image retrieval" OR abs:"image-to-text retrieval"'
+        - '(abs:"remote sensing" OR abs:"satellite imagery" OR abs:"aerial images" OR abs:"street view" OR abs:"geospatial") AND (abs:"cross-modal retrieval" OR abs:"image text matching" OR abs:"text-based image retrieval")'
+      openalex_queries:
+        - "remote sensing image-text retrieval"
+        - "cross-modal retrieval satellite imagery"
+        - "text-to-image retrieval"
+        - "image-to-text retrieval"
+    semantic:
+      anchors:
+        - "Bidirectional image-text retrieval: text-to-image search and image-to-text retrieval, cross-modal ranking, fine-grained matching and hard negative mining"
+        - "Remote sensing image-text retrieval for satellite images, aerial imagery, street view and maps using natural language queries and spatial relationships"
+
   - id: georep
     name: 地理空间表征学习
     profile:

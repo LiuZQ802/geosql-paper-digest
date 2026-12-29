@@ -27,6 +27,7 @@ class Workspaces:
     """Only the sanitized paper cache is common. A user's directory comes from the DB id."""
     def __init__(self, home, loader):
         self.home = home
+        self.track_names = studio.track_names()
         self.feed = TeamFeed(home, catalog_loader=loader, background=True)
         self.lock = threading.Lock()
         self.spaces = {}
@@ -64,7 +65,7 @@ class Workspaces:
             drafts.sort(key=lambda d: d["updated"], reverse=True)
         enabled = self.team and not viewer
         return {"papers": list(papers.values()), "articles": [], "drafts": drafts,
-                "settings": {"team": enabled, "teamModels": self.models if enabled else [],
+                "settings": {"trackNames": self.track_names, "team": enabled, "teamModels": self.models if enabled else [],
                              "ai": enabled, "personalApi": False, "codex": False,
                              "wechat": False, "pdf": False, "miner": False, "defaultCover": False,
                              "themes": studio.layout.THEMES, "catalogNotice": notice, "catalogSource": "accounts"}}
